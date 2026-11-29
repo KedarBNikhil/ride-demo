@@ -292,23 +292,18 @@ Deno.serve(async (request) => {
       if (!/^[0-9a-f-]{36}$/i.test(offerId)) return fail('Invalid offer');
       const { data: offer, error: offerError } = await admin
         .from('ride_offers')
-        .select('ride_id, rides!inner(pickup_latitude, pickup_longitude)')
+        .select('ride_id, status, expires_at, rides!inner(pickup_latitude, pickup_longitude, status, captain_id)')
         .eq('id', offerId)
         .eq('captain_id', userData.user.id)
-        .eq('status', 'offered')
-        .gt('expires_at', new Date().toISOString())
         .maybeSingle();
-      if (!offer) {
-        const { data: staleOffer } = await admin
-          .from('ride_offers')
-          .select('status, rides!inner(status, captain_id)')
-          .eq('id', offerId)
-          .eq('captain_id', userData.user.id)
-          .maybeSingle();
-        const staleRide = staleOffer?.rides as { status?: string; captain_id?: string | null } | null;
-        if (staleOffer?.status === 'cancelled' && staleRide?.status === 'accepted' && staleRide.captain_id && staleRide.captain_id !== userData.user.id) {
+      if (offerError) throw offerError;
+      if (!offer) return fail('Offer is no longer available', 409);
+      if (offer.status !== 'offered' || new Date(offer.expires_at).getTime() <= Date.now()) {
+        const staleRide = offer.rides as { status?: string; captain_id?: string | null } | null;
+        if (offer.status === 'cancelled' && staleRide?.status === 'accepted' && staleRide.captain_id && staleRide.captain_id !== userData.user.id) {
           return fail('RIDE_ALREADY_ACCEPTED_BY_ANOTHER_CAPTAIN', 409);
         }
+        return fail('Offer is no longer available', 409);
       }
       const pickup = coordinate({ latitude: offer?.rides?.pickup_latitude, longitude: offer?.rides?.pickup_longitude });
       const { data: activeRide, error: activeRideError } = await admin
@@ -321,7 +316,7 @@ Deno.serve(async (request) => {
         .maybeSingle();
       const { data: availability, error: availabilityError } = await admin.from('captain_availability').select('latitude, longitude').eq('captain_id', userData.user.id).single();
       const captain = coordinate({ latitude: activeRide?.captain_latitude ?? availability?.latitude, longitude: activeRide?.captain_longitude ?? availability?.longitude });
-      if (offerError || !offer || !pickup || activeRideError || availabilityError || !captain) throw new Error('Offer or captain location is no longer available');
+      if (!pickup || activeRideError || availabilityError || !captain) throw new Error('Offer or captain location is no longer available');
 
       // Route computation is deliberately before the atomic claim. A Maps
       // failure therefore leaves the ride searching rather than accepted with
@@ -334,6 +329,9 @@ Deno.serve(async (request) => {
         p_duration_seconds: route.durationSeconds,
         p_encoded_polyline: route.encodedPolyline,
       });
+      if (acceptanceError && /Offer is no longer available|Ride was already accepted or cancelled/i.test(acceptanceError.message)) {
+        return fail(acceptanceError.message, 409);
+      }
       if (acceptanceError || !ride) throw acceptanceError ?? new Error('Ride offer could not be accepted');
       await admin.from('google_routes_call_log').update({ ride_id: (ride as Record<string, unknown>).id }).eq('id', callId);
       return response({ ride, route });

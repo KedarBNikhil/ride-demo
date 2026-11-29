@@ -92,6 +92,9 @@ export function CaptainMainStack({ online, onToggle, onLanguageChange, onTripCom
   const [requestCycle, setRequestCycle] = useState(0);
   const acceptingOfferId = useRef<string | null>(null);
   const suppressedOfferIds = useRef(new Set<string>());
+  const resolvingOfferIds = useRef(new Set<string>());
+  const requestRef = useRef<CaptainRideRequest | null>(request);
+  requestRef.current = request;
   useEffect(() => { void rideDispatchService.getCaptainActiveRide().then((ride) => activeRideGpsTracking.reconcile(ride ? { id: ride.rideId, status: ride.status } : null)).catch(() => undefined); }, []);
   const dismissRequest = useCallback((offer = request) => {
     if (offer) {
@@ -99,11 +102,27 @@ export function CaptainMainStack({ online, onToggle, onLanguageChange, onTripCom
       incomingRideAlertService.stop(offer.offerId);
       void dismissCaptainOfferNotification({ rideId: offer.rideId, offerId: offer.offerId }).catch(() => undefined);
     }
-    setRequest(null); setRequestCycle((cycle) => cycle + 1);
+    if (!offer || requestRef.current?.offerId === offer.offerId) requestRef.current = null;
+    setRequest((current) => !offer || current?.offerId === offer.offerId ? null : current);
+    setRequestCycle((cycle) => cycle + 1);
   }, [request]);
+  const showAcceptedByOther = useCallback((offer: CaptainRideRequest) => {
+    if (suppressedOfferIds.current.has(offer.offerId)) return;
+    dismissRequest(offer);
+    dialog({ title: t('captain.rideAlreadyAcceptedTitle'), message: t('captain.rideAlreadyAcceptedMessage') });
+  }, [dialog, dismissRequest, t]);
   const presentRequest = useCallback((next: CaptainRideRequest | null) => {
     if (!next) {
-      if (request) dismissRequest(request);
+      const active = requestRef.current;
+      if (!active || suppressedOfferIds.current.has(active.offerId) || resolvingOfferIds.current.has(active.offerId)) return;
+      resolvingOfferIds.current.add(active.offerId);
+      void rideDispatchService.getCaptainOfferResolution(active.offerId).then((outcome) => {
+        if (suppressedOfferIds.current.has(active.offerId) || requestRef.current?.offerId !== active.offerId) return;
+        if (outcome === 'accepted_by_other') showAcceptedByOther(active);
+        else if (outcome !== 'pending' && acceptingOfferId.current !== active.offerId) dismissRequest(active);
+      }).catch(() => {
+        if (acceptingOfferId.current !== active.offerId && requestRef.current?.offerId === active.offerId) dismissRequest(active);
+      }).finally(() => resolvingOfferIds.current.delete(active.offerId));
       return;
     }
     if (suppressedOfferIds.current.has(next.offerId)) return;
@@ -112,7 +131,7 @@ export function CaptainMainStack({ online, onToggle, onLanguageChange, onTripCom
       return;
     }
     setRequest((current) => current?.offerId === next.offerId ? current : next);
-  }, [dismissRequest, request]);
+  }, [dismissRequest, showAcceptedByOther]);
   useEffect(() => subscribeToCaptainOfferNotificationResponses(({ rideId, offerId }) => {
     void rideDispatchService.getCaptainPendingOffer(rideId, offerId).then((offer) => {
       if (offer) presentRequest(offer);
@@ -160,7 +179,36 @@ export function CaptainMainStack({ online, onToggle, onLanguageChange, onTripCom
     if (!online && request) dismissRequest(request);
   }, [dismissRequest, online, request]);
   const rejectRequest = () => { const active = request; dismissRequest(active); if (active) void rideDispatchService.respondToOffer(active.offerId, false); };
-  const acceptRequest = async () => { const active = request; if (!active || acceptingOfferId.current) return; acceptingOfferId.current = active.offerId; incomingRideAlertService.stop(active.offerId); void dismissCaptainOfferNotification({ rideId: active.rideId, offerId: active.offerId }).catch(() => undefined); try { await rideDispatchService.respondToOffer(active.offerId, true); dismissRequest(active); if (captainNavigationRef.isReady()) captainNavigationRef.navigate('CaptainMain', { screen: 'ToPickup', params: { request: active } }); } catch (error) { const recoveredRide = await rideDispatchService.getCaptainActiveRide().catch(() => null); if (recoveredRide?.rideId === active.rideId) { dismissRequest(active); if (captainNavigationRef.isReady()) captainNavigationRef.navigate('CaptainMain', { screen: 'ToPickup', params: { request: recoveredRide } }); return; } const message = error instanceof Error ? error.message : ''; const unavailable = message.includes('RIDE_ALREADY_ACCEPTED_BY_ANOTHER_CAPTAIN') || message.includes('Ride was already accepted') || message.includes('Offer is no longer available'); const pickupTooClose = message.includes('CAPTAIN_TOO_CLOSE_TO_PICKUP'); if (unavailable) { dismissRequest(active); dialog({ title: 'Ride already accepted', message: 'Ride already accepted by another captain.' }); } else if (pickupTooClose) dialog({ title: t('captain.pickupTooCloseTitle'), message: t('captain.pickupTooCloseMessage') }); else dialog({ title: t('login.tryAgain') }); } finally { acceptingOfferId.current = null; } };
+  const acceptRequest = async () => {
+    const active = request;
+    if (!active || acceptingOfferId.current) return;
+    acceptingOfferId.current = active.offerId;
+    incomingRideAlertService.stop(active.offerId);
+    void dismissCaptainOfferNotification({ rideId: active.rideId, offerId: active.offerId }).catch(() => undefined);
+    try {
+      await rideDispatchService.respondToOffer(active.offerId, true);
+      dismissRequest(active);
+      if (captainNavigationRef.isReady()) captainNavigationRef.navigate('CaptainMain', { screen: 'ToPickup', params: { request: active } });
+    } catch (error) {
+      if (suppressedOfferIds.current.has(active.offerId)) return;
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('RIDE_ALREADY_ACCEPTED_BY_ANOTHER_CAPTAIN')) { showAcceptedByOther(active); return; }
+      const unavailable = message.includes('Ride was already accepted') || message.includes('Offer is no longer available');
+      const resolution = unavailable ? rideDispatchService.getCaptainOfferResolution(active.offerId).catch(() => null) : Promise.resolve(null);
+      const recovery = rideDispatchService.getCaptainActiveRide().catch(() => null);
+      if (await resolution === 'accepted_by_other') { showAcceptedByOther(active); return; }
+      if (suppressedOfferIds.current.has(active.offerId)) return;
+      const recoveredRide = await recovery;
+      if (recoveredRide?.rideId === active.rideId) {
+        dismissRequest(active);
+        if (captainNavigationRef.isReady()) captainNavigationRef.navigate('CaptainMain', { screen: 'ToPickup', params: { request: recoveredRide } });
+        return;
+      }
+      if (unavailable) { dismissRequest(active); dialog({ title: t('captain.rideUnavailableTitle'), message: t('captain.rideUnavailableMessage') }); }
+      else if (message.includes('CAPTAIN_TOO_CLOSE_TO_PICKUP')) dialog({ title: t('captain.pickupTooCloseTitle'), message: t('captain.pickupTooCloseMessage') });
+      else dialog({ title: t('login.tryAgain') });
+    } finally { acceptingOfferId.current = null; }
+  };
   return <View style={{ flex: 1 }}><Stack.Navigator screenOptions={{ headerShown: false, animation: 'slide_from_right', animationDuration: 260 }}>
     <Stack.Screen name="CaptainHome">{({ navigation }) => <CaptainDashboardScreen online={online} onToggle={onToggle} onSettings={() => navigation.navigate('Settings')} onBookings={() => navigation.navigate('CaptainBookings')} onEarnings={() => navigation.navigate('CaptainEarnings')} onRequest={presentRequest} request={null} requestCycle={requestCycle} onResumeRide={(ride) => { if (ride.status === 'accepted') navigation.navigate('ToPickup', { request: ride }); else if (ride.status === 'arrived') navigation.navigate('StartRide', { request: ride }); else navigation.navigate('TripInProgress', { request: ride }); }} onReject={rejectRequest} onAccept={acceptRequest} />}</Stack.Screen>
     <Stack.Screen name="CaptainBookings">{({ navigation }) => <CaptainBookingsScreen onHome={() => navigation.navigate('CaptainHome')} onSettings={() => navigation.navigate('Settings')} onEarnings={() => navigation.navigate('CaptainEarnings')} onOpenRideDetails={(rideId) => navigation.navigate('CaptainRideDetails', { rideId })} onResumeRide={(ride) => { if (ride.status === 'accepted') navigation.navigate('ToPickup', { request: ride }); else if (ride.status === 'arrived') navigation.navigate('StartRide', { request: ride }); else navigation.navigate('TripInProgress', { request: ride }); }} />}</Stack.Screen>

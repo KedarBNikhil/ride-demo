@@ -515,6 +515,13 @@ export const rideDispatchService = {
     return Boolean(data?.is_online);
   },
 
+  async getCaptainOfferResolution(offerId: string): Promise<'accepted_by_other' | 'accepted_by_you' | 'pending' | 'unavailable'> {
+    const { data, error } = await requireClient().rpc('captain_offer_resolution', { p_offer_id: offerId });
+    if (error) throw error;
+    if (data !== 'accepted_by_other' && data !== 'accepted_by_you' && data !== 'pending' && data !== 'unavailable') throw new Error('Unknown offer resolution');
+    return data;
+  },
+
   subscribeToCaptainOffers(onRequest: (request: CaptainRideRequest | null) => void, onError?: (error: Error) => void) {
     if (!supabase) return () => {};
     const client = supabase;

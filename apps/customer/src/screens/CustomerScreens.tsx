@@ -22,6 +22,7 @@ import {
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Reanimated, { clamp, runOnJS, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import MapView, { Marker, type MapMarker, Polyline, PROVIDER_GOOGLE, Region } from 'react-native-maps';
+import Svg, { Circle, Line, Path } from 'react-native-svg';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { useTranslation } from 'react-i18next';
@@ -112,7 +113,7 @@ const SearchingCaptainMarker = React.memo(function SearchingCaptainMarker({ capt
   return <Marker ref={marker} coordinate={captain.coordinate} anchor={{ x: 0.5, y: 0.5 }} tracksViewChanges={false}><View style={styles.searchingCaptainMarker}><VehicleIcon kind={captain.vehicleType} size={26} /></View></Marker>;
 });
 
-const SearchingMap = React.memo(function SearchingMap({ pickup, searchKey, nearbyCaptains = [], heartbeatScale, heartbeatOpacity }: { pickup?: Coordinate; searchKey?: string; nearbyCaptains?: NearbyCaptainLocation[]; heartbeatScale: Animated.Value; heartbeatOpacity: Animated.Value }) {
+const SearchingMap = React.memo(function SearchingMap({ pickup, searchKey, nearbyCaptains = [], bouncePhase }: { pickup?: Coordinate; searchKey?: string; nearbyCaptains?: NearbyCaptainLocation[]; bouncePhase: Animated.Value }) {
   const mapRef = useRef<MapView>(null);
   const [pickupPoint, setPickupPoint] = useState<{ x: number; y: number } | null>(null);
   const [mapReady, setMapReady] = useState(false);
@@ -132,10 +133,17 @@ const SearchingMap = React.memo(function SearchingMap({ pickup, searchKey, nearb
   }, [pickup]);
   return <View style={StyleSheet.absoluteFill}>
     <MapView ref={mapRef} provider={mapProvider} initialRegion={region} scrollEnabled={false} zoomEnabled={false} rotateEnabled={false} onMapReady={() => { setMapReady(true); if (isValidMapCoordinate(pickup) && mapRef.current) void mapRef.current.pointForCoordinate(pickup).then(setPickupPoint).catch(() => setPickupPoint(null)); }} style={StyleSheet.absoluteFill}>
-      {pickup && <Marker coordinate={pickup} pinColor={colors.success} tracksViewChanges={false} />}
       {nearbyCaptains.slice(0, 3).map((captain) => <SearchingCaptainMarker key={captain.id} captain={captain} />)}
     </MapView>
-    {pickupPoint && !nearbyCaptains.length && <Animated.View pointerEvents="none" style={[styles.searchingHeartbeat, { left: pickupPoint.x - 145, top: pickupPoint.y - 145, opacity: heartbeatOpacity, transform: [{ scale: heartbeatScale }] }]}><View style={styles.searchingHeartbeatInner} /></Animated.View>}
+    {pickupPoint && <View pointerEvents="none" style={{ position: 'absolute', left: pickupPoint.x, top: pickupPoint.y }}>
+      {[0, 0.0857].map((delay) => <Animated.View key={delay} style={[styles.searchingLandingRing, { opacity: bouncePhase.interpolate({ inputRange: [0, 0.64 + delay, 0.66 + delay, 1], outputRange: [0, 0, 0.55, 0], extrapolate: 'clamp' }), transform: [{ scale: bouncePhase.interpolate({ inputRange: [0, 0.64 + delay, 1], outputRange: [0.3, 0.3, delay ? 2.6 : 3.2], extrapolate: 'clamp' }) }] }]} />)}
+      <Animated.View style={[styles.searchingLandingShadow, { opacity: bouncePhase.interpolate({ inputRange: [0, 0.13, 0.4, 0.65, 1], outputRange: [0.45, 0.45, 0.18, 0.45, 0.45] }), transform: [{ scale: bouncePhase.interpolate({ inputRange: [0, 0.13, 0.4, 0.65, 1], outputRange: [1, 1, 0.55, 1, 1] }) }] }]} />
+      <Animated.View style={{ position: 'absolute', left: -22, top: -55, width: 44, height: 55, transformOrigin: 'bottom', transform: [
+        { translateY: bouncePhase.interpolate({ inputRange: [0, 0.13, 0.2, 0.4, 0.59, 0.65, 1], outputRange: [0, 0, 0, -28, -2, 0, 0] }) },
+        { scaleX: bouncePhase.interpolate({ inputRange: [0, 0.13, 0.2, 0.4, 0.59, 0.65, 0.72, 1], outputRange: [1, 1, 1.12, 0.97, 1.02, 1.12, 1, 1] }) },
+        { scaleY: bouncePhase.interpolate({ inputRange: [0, 0.13, 0.2, 0.4, 0.59, 0.65, 0.72, 1], outputRange: [1, 1, 0.88, 1.03, 0.98, 0.88, 1, 1] }) },
+      ] }}><Svg width={44} height={55} viewBox="0 0 44 55"><Path d="M22 2C11 2 3 10 3 21c0 11 11 22 19 31 8-9 19-20 19-31C41 10 33 2 22 2Z" fill={colors.primary} stroke="white" strokeWidth={3}/><Circle cx={22} cy={21} r={11} stroke="white" strokeWidth={2} fill="none"/><Circle cx={22} cy={21} r={9.2} stroke="white" strokeWidth={0.7} fill="none"/><Line x1={22} y1={11.8} x2={22} y2={30.2} stroke="white" strokeWidth={1.5}/><Line x1={12.8} y1={21} x2={31.2} y2={21} stroke="white" strokeWidth={1.5}/><Line x1={15.5} y1={14.5} x2={28.5} y2={27.5} stroke="white" strokeWidth={1.5}/><Line x1={28.5} y1={14.5} x2={15.5} y2={27.5} stroke="white" strokeWidth={1.5}/><Circle cx={22} cy={21} r={1.6} fill="white"/></Svg></Animated.View>
+    </View>}
   </View>;
 });
 
@@ -1429,8 +1437,7 @@ export function SearchingScreen({ rideId, rideKind, pickupCoordinate, nearbyCapt
   const { t } = useTranslation();
   const dialog = useDialog();
   const { tabBarHeight } = useBottomTabBarMetrics();
-  const heartbeatScale = useRef(new Animated.Value(0.18)).current;
-  const heartbeatOpacity = useRef(new Animated.Value(0.78)).current;
+  const bouncePhase = useRef(new Animated.Value(0)).current;
   const indicatorPhase = useRef(new Animated.Value(0)).current;
   const statusOpacity = useRef(new Animated.Value(1)).current;
   const statusTranslateY = useRef(new Animated.Value(0)).current;
@@ -1474,14 +1481,14 @@ export function SearchingScreen({ rideId, rideKind, pickupCoordinate, nearbyCapt
 
   useEffect(() => {
     if (!isSearching) return;
-    const heartbeat = Animated.loop(Animated.parallel([
-      Animated.sequence([Animated.timing(heartbeatScale, { toValue: 1, duration: 2200, easing: Easing.out(Easing.quad), useNativeDriver: true }), Animated.timing(heartbeatScale, { toValue: 0.18, duration: 0, useNativeDriver: true })]),
-      Animated.sequence([Animated.timing(heartbeatOpacity, { toValue: 0, duration: 2200, easing: Easing.out(Easing.quad), useNativeDriver: true }), Animated.timing(heartbeatOpacity, { toValue: 0.78, duration: 0, useNativeDriver: true })]),
+    const heartbeat = Animated.loop(Animated.sequence([
+      ...[[0.13, 364], [0.2, 196], [0.4, 560], [0.59, 532], [0.65, 168], [0.72, 196], [1, 784]].map(([toValue, duration]) => Animated.timing(bouncePhase, { toValue, duration, easing: Easing.bezier(0.3, 0.05, 0.35, 1), useNativeDriver: true })),
+      Animated.timing(bouncePhase, { toValue: 0, duration: 0, useNativeDriver: true }),
     ]));
     const indicators = Animated.loop(Animated.sequence([Animated.timing(indicatorPhase, { toValue: 3, duration: 3000, easing: Easing.linear, useNativeDriver: true }), Animated.timing(indicatorPhase, { toValue: 0, duration: 0, useNativeDriver: true })]));
     heartbeat.start(); indicators.start();
     return () => { heartbeat.stop(); indicators.stop(); };
-  }, [heartbeatOpacity, heartbeatScale, indicatorPhase, isSearching]);
+  }, [bouncePhase, indicatorPhase, isSearching]);
 
   useEffect(() => {
     if (!isSearching) return;
@@ -1530,7 +1537,7 @@ export function SearchingScreen({ rideId, rideKind, pickupCoordinate, nearbyCapt
   }, [rideId, t]);
 
   return <View style={styles.searchingScreen}>
-    <SearchingMap pickup={pickupCoordinate} searchKey={rideId} nearbyCaptains={nearbyCaptains} heartbeatScale={heartbeatScale} heartbeatOpacity={heartbeatOpacity} />
+    <SearchingMap pickup={pickupCoordinate} searchKey={rideId} nearbyCaptains={nearbyCaptains} bouncePhase={bouncePhase} />
     <View pointerEvents="none" style={styles.searchingMapDim} />
     <SafeAreaView pointerEvents="box-none" style={styles.searchingSafe} edges={['top', 'left', 'right']}>
       <View style={styles.searchingHeader}>
@@ -2504,6 +2511,8 @@ const styles = StyleSheet.create({
   searchingBackText: { color: colors.textPrimary, fontFamily: fontFamilySemiBold, fontSize: fontSize.sm },
   searchingHeaderTitle: { color: colors.textPrimary, flex: 1, fontFamily: fontFamilySemiBold, fontSize: fontSize.md, textAlign: 'center' },
   searchingHeaderSpacer: { minWidth: 64 },
+  searchingLandingRing: { position: 'absolute', left: -18, top: -18, width: 36, height: 36, borderRadius: 18, borderWidth: 2, borderColor: colors.primary },
+  searchingLandingShadow: { position: 'absolute', left: -17, top: -4, width: 35, height: 9, borderRadius: 18, backgroundColor: '#168448' },
   searchingHeartbeat: { alignItems: 'center', backgroundColor: 'rgba(25, 135, 84, 0.08)', borderColor: 'rgba(25, 135, 84, 0.82)', borderRadius: 145, borderWidth: 2.5, height: 290, justifyContent: 'center', position: 'absolute', width: 290 },
   searchingHeartbeatInner: { borderColor: 'rgba(25, 135, 84, 0.54)', borderRadius: 98, borderWidth: 1.5, height: 196, width: 196 },
   searchingCaptainMarker: { alignItems: 'center', backgroundColor: colors.surface, borderColor: colors.primary, borderRadius: radii.pill, borderWidth: 2, height: 38, justifyContent: 'center', width: 38, ...shadows.card },
