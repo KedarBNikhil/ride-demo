@@ -75,6 +75,7 @@ export function SettingsScreen({
   onDocuments,
   onPayoutDetails,
   onHelp,
+  onTrainingVideos,
   onAccountDeleted,
   onLoggedOut,
 }: {
@@ -87,6 +88,7 @@ export function SettingsScreen({
   onDocuments?: () => void;
   onPayoutDetails?: () => void;
   onHelp?: () => void;
+  onTrainingVideos?: () => void;
   onAccountDeleted?: () => void;
   onLoggedOut?: () => void;
 }) {
@@ -256,7 +258,7 @@ export function SettingsScreen({
         <Text style={styles.sectionLabel}>{t('profile.help')}</Text>
         <View style={styles.groupedRows}><Pressable onPress={onHelp} accessibilityRole="button" style={styles.groupedRow}>
           <Text style={styles.chipName}>{t('captain.supportIssues.title')}</Text><Text style={styles.rowChevron}>›</Text>
-        </Pressable></View>
+        </Pressable><Pressable onPress={onTrainingVideos} accessibilityRole="button" style={styles.groupedRow}><Text style={styles.chipName}>{t('captain.trainingVideos')}</Text><Text style={styles.rowChevron}>›</Text></Pressable></View>
       </View>}
 
       {profile && ratingRole && <Pressable onPress={() => { selectionHaptic(); void logout(); }} disabled={deletingAccount || loggingOut} accessibilityRole="button" style={[styles.logoutButton, loggingOut && styles.deleteAccountButtonDisabled]}>

@@ -343,6 +343,12 @@
     "vehicle": "AP {{district}} TX {{number}}"
   },
   "captain": {
+    "trainingVideos": "Training videos",
+    "trainingOnboarding": "Onboarding",
+    "trainingPlay": "Play",
+    "trainingPause": "Pause",
+    "trainingProgress": "Video progress",
+    "trainingRestart": "Restart",
     "signUpTitle": "Captain sign up",
     "signUpSubtitle": "Verify your mobile number to begin your captain profile",
     "appLanguage": "App language",

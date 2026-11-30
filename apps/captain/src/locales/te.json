@@ -343,6 +343,12 @@
     "vehicle": "AP {{district}} TX {{number}}"
   },
   "captain": {
+    "trainingVideos": "శిక్షణ వీడియోలు",
+    "trainingOnboarding": "నమోదు ప్రక్రియ",
+    "trainingPlay": "ప్లే చేయండి",
+    "trainingPause": "పాజ్",
+    "trainingProgress": "వీడియో పురోగతి",
+    "trainingRestart": "మళ్లీ ప్రారంభించండి",
     "signUpTitle": "కెప్టెన్ సైన్ అప్",
     "signUpSubtitle": "మీ కెప్టెన్ ప్రొఫైల్ ప్రారంభించడానికి మొబైల్ నంబర్ నిర్ధారించండి",
     "appLanguage": "యాప్ భాష",
