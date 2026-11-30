@@ -1,7 +1,8 @@
 import * as Location from 'expo-location';
 import MapView from 'react-native-maps';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { LayoutAnimation, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { LayoutAnimation, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { supabase } from '../../lib/supabase';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { useTranslation } from 'react-i18next';
@@ -22,7 +23,27 @@ import { BookOpen, CarFront, Crosshair, Gift, House, IndianRupee, ReceiptText, R
 const analyticsStyles = StyleSheet.create({ metricTile: { alignSelf: 'flex-start', backgroundColor: colors.bg, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, flexBasis: 0, flexGrow: 1, flexShrink: 1, minHeight: 92, padding: 11 }, metricTileExpanded: { flexGrow: 0, flexShrink: 0 }, metricDetails: { marginTop: 8 }, analyticsRow: { alignItems: 'center', borderBottomColor: colors.border, borderBottomWidth: 1, flexDirection: 'row', gap: 10, minHeight: 40 }, lastRow: { borderBottomWidth: 0 }, analyticsLabel: { color: colors.textSecondary, flex: 1, fontFamily, fontSize: fontSize.sm }, analyticsValue: { color: colors.primaryDark, fontFamily: fontFamilyBold, fontSize: fontSize.sm, fontWeight: '900' } });
 function AnalyticsRow({ Icon, label, value, last }: { Icon: LucideIcon; label: string; value: string; last?: boolean }) { return <View style={[analyticsStyles.analyticsRow, last && analyticsStyles.lastRow]}><Icon color={colors.primaryDark} size={19} /><Text style={analyticsStyles.analyticsLabel}>{label}</Text><Text style={analyticsStyles.analyticsValue}>{value}</Text></View>; }
 export function CaptainDashboardScreen({ online, timeoutNotice, onToggle, onSettings, onBookings, onEarnings, onRequest, request, onAccept, onReject, requestCycle, onResumeRide }: { online: boolean; timeoutNotice?: string | null; onToggle: () => void; onSettings: () => void; onBookings?: () => void; onEarnings?: () => void; onRequest: (request: CaptainRideRequest | null) => void; request: CaptainRideRequest | null; onAccept: () => Promise<void>; onReject: () => void; requestCycle: number; onResumeRide?: (ride: CaptainActiveRide) => void }) {
-  const { t } = useTranslation(); const { bottomInset, tabBarHeight } = useBottomTabBarMetrics(); const mapRef = useRef<MapView>(null); const [location, setLocation] = useState<LiveCoordinate | null>(null); const [locationUnavailable, setLocationUnavailable] = useState(false); const [availabilitySaving, setAvailabilitySaving] = useState(false); const [availabilityError, setAvailabilityError] = useState(false); const [today, setToday] = useState({ earnings: 0, trips: 0 }); const [todayAnalytics, setTodayAnalytics] = useState<Awaited<ReturnType<typeof captainEarningsService.getDailyAnalytics>>>(null); const [expandedMetric, setExpandedMetric] = useState<'earnings' | 'trips' | null>(null);
+  const { t, i18n } = useTranslation(); const { bottomInset, tabBarHeight } = useBottomTabBarMetrics(); const mapRef = useRef<MapView>(null); const [location, setLocation] = useState<LiveCoordinate | null>(null); const [locationUnavailable, setLocationUnavailable] = useState(false); const [availabilitySaving, setAvailabilitySaving] = useState(false); const [availabilityError, setAvailabilityError] = useState(false); const [today, setToday] = useState({ earnings: 0, trips: 0, bonuses: 0 }); const [todayAnalytics, setTodayAnalytics] = useState<Awaited<ReturnType<typeof captainEarningsService.getDailyAnalytics>>>(null); const [expandedMetric, setExpandedMetric] = useState<'earnings' | 'trips' | null>(null);
+  const [walletOpen, setWalletOpen] = useState(false);
+  const [wallet, setWallet] = useState<Array<{ id: string; ride_id: string; amount_paise: number; status: string; created_at: string; review_note: string | null }>>([]);
+  const [walletError, setWalletError] = useState('');
+  const [walletBusy, setWalletBusy] = useState(false);
+  const refreshWallet = useCallback(async () => {
+    if (!supabase) { setWalletError('captain.walletUnavailable'); return; }
+    const { data, error } = await supabase.rpc('captain_wallet_snapshot');
+    if (error) { setWalletError('captain.walletUnavailable'); return; }
+    setWalletError(''); setWallet(data ?? []);
+  }, []);
+  useFocusEffect(useCallback(() => { void refreshWallet(); const timer = setInterval(() => void refreshWallet(), 30000); return () => clearInterval(timer); }, [refreshWallet]));
+  useEffect(() => rideDispatchService.subscribeToCaptainRides(() => { void refreshWallet(); }), [refreshWallet]);
+  const requestCashout = async (id: string) => {
+    if (!supabase || walletBusy) return;
+    setWalletBusy(true); setWalletError('');
+    const { error } = await supabase.rpc('captain_wallet_request_cashout', { p_credit_id: id });
+    await refreshWallet(); if (error) setWalletError('captain.walletCashoutError');
+    setWalletBusy(false);
+  };
+  const walletBalance = wallet.filter((item) => ['pending', 'approved'].includes(item.status)).reduce((sum, item) => sum + item.amount_paise, 0) / 100;
   const freshLocationRequest = useRef<Promise<Location.LocationObject> | null>(null);
   const requestFreshLocation = () => {
     if (!freshLocationRequest.current) freshLocationRequest.current = Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }).finally(() => { freshLocationRequest.current = null; });
@@ -64,8 +85,8 @@ export function CaptainDashboardScreen({ online, timeoutNotice, onToggle, onSett
     initialCameraSet.current = true;
     mapRef.current?.animateToRegion({ ...location, latitudeDelta: HOME_LOCATION_DELTA, longitudeDelta: HOME_LOCATION_DELTA }, 350);
   }, [location]);
-  const refreshToday = useCallback(() => { void Promise.all([captainEarningsService.getToday(), captainEarningsService.getDailyAnalytics()]).then(([overview, analytics]) => { setToday({ earnings: overview.totalEarnings, trips: overview.tripCount }); setTodayAnalytics(analytics); }).catch(() => undefined); }, []);
-  useFocusEffect(refreshToday);
+  const refreshToday = useCallback(() => { void Promise.all([captainEarningsService.getToday(), captainEarningsService.getDailyAnalytics()]).then(([overview, analytics]) => { setToday({ earnings: overview.totalEarnings, trips: overview.tripCount, bonuses: overview.bonuses ?? 0 }); setTodayAnalytics(analytics); }).catch(() => undefined); }, []);
+  useFocusEffect(useCallback(() => { refreshToday(); const timer = setInterval(refreshToday, 30000); return () => clearInterval(timer); }, [refreshToday]));
   useEffect(() => rideDispatchService.subscribeToCaptainRides(refreshToday), [refreshToday]);
   useEffect(() => { void rideDispatchService.getCaptainActiveRide().then((ride) => { if (ride) onResumeRide?.(ride); }).catch(() => undefined); }, [onResumeRide]);
   useEffect(() => { if (!online) return; return rideDispatchService.subscribeToCaptainOffers(onRequest); }, [online, onRequest, requestCycle]);
@@ -115,11 +136,29 @@ export function CaptainDashboardScreen({ online, timeoutNotice, onToggle, onSett
         <Pressable accessibilityRole="switch" accessibilityState={{ checked: online, disabled: availabilitySaving }} disabled={availabilitySaving} onPress={() => { selectionHaptic(); void toggleAvailability(); }} style={[styles.toggle, online ? styles.toggleOnline : styles.toggleOffline, availabilitySaving && styles.toggleDisabled]}><View style={[styles.knob, online && styles.knobOnline]} /><Text style={styles.toggleText}>{t(availabilitySaving ? 'captain.updatingAvailability' : online ? 'captain.goOffline' : 'captain.goOnline')}</Text></Pressable>
         {availabilityError && <Text accessibilityRole="alert" style={styles.availabilityError}>{t('captain.availabilityUpdateFailed')}</Text>}
         <View key={expandedMetric ? 'expanded' : 'collapsed'} style={[styles.summaryRow, expandedMetric && { flexDirection: expandedMetric === 'trips' ? 'column-reverse' : 'column', flexWrap: 'nowrap' }]}>
-          <Pressable accessibilityRole="button" accessibilityState={{ expanded: expandedMetric === 'earnings' }} onPress={() => toggleMetric('earnings')} style={[analyticsStyles.metricTile, expandedMetric && { width: '100%', flexBasis: 'auto', flexGrow: 0, flexShrink: 0 }, expandedMetric === 'earnings' && analyticsStyles.metricTileExpanded]}><Text style={styles.summaryValue}>{formatFare(today.earnings)}</Text><Text style={styles.summaryLabel}>{t('captain.todayEarnings')}</Text>{expandedMetric === 'earnings' && <View style={analyticsStyles.metricDetails}><AnalyticsRow Icon={CarFront} label={t('captain.tripEarnings')} value={formatFare(todayAnalytics?.total_earnings ?? today.earnings)} /><AnalyticsRow Icon={Gift} label={t('captain.tipsBonus')} value="—" /><AnalyticsRow Icon={IndianRupee} label={t('captain.totalToday')} value={formatFare(todayAnalytics?.total_earnings ?? today.earnings)} /><AnalyticsRow Icon={ReceiptText} label={t('captain.lastRideEarning')} value={todayAnalytics?.last_ride_earnings == null ? '—' : formatFare(todayAnalytics.last_ride_earnings)} last /></View>}</Pressable>
+          <Pressable accessibilityRole="button" accessibilityState={{ expanded: expandedMetric === 'earnings' }} onPress={() => toggleMetric('earnings')} style={[analyticsStyles.metricTile, expandedMetric && { width: '100%', flexBasis: 'auto', flexGrow: 0, flexShrink: 0 }, expandedMetric === 'earnings' && analyticsStyles.metricTileExpanded]}><Text style={styles.summaryValue}>{formatFare(today.earnings)}</Text><Text style={styles.summaryLabel}>{t('captain.todayEarnings')}</Text>{expandedMetric === 'earnings' && <View style={analyticsStyles.metricDetails}><AnalyticsRow Icon={CarFront} label={t('captain.tripEarnings')} value={formatFare(todayAnalytics?.total_earnings ?? (today.earnings - today.bonuses))} /><AnalyticsRow Icon={Gift} label={t('captain.bonuses')} value={formatFare(today.bonuses)} /><AnalyticsRow Icon={IndianRupee} label={t('captain.totalToday')} value={formatFare(today.earnings)} /><AnalyticsRow Icon={ReceiptText} label={t('captain.lastRideEarning')} value={todayAnalytics?.last_ride_earnings == null ? '—' : formatFare(todayAnalytics.last_ride_earnings)} last /></View>}</Pressable>
           <Pressable accessibilityRole="button" accessibilityState={{ expanded: expandedMetric === 'trips' }} onPress={() => toggleMetric('trips')} style={[analyticsStyles.metricTile, expandedMetric && { width: '100%', flexBasis: 'auto', flexGrow: 0, flexShrink: 0 }, expandedMetric === 'trips' && analyticsStyles.metricTileExpanded]}><Text style={styles.summaryValue}>{today.trips}</Text><Text style={styles.summaryLabel}>{t('captain.todayTrips')}</Text>{expandedMetric === 'trips' && <View style={analyticsStyles.metricDetails}><AnalyticsRow Icon={CarFront} label={t('captain.todayTrips')} value={String(todayAnalytics?.completed_rides ?? today.trips)} /><AnalyticsRow Icon={Route} label={t('captain.kmsDriven')} value={`${((todayAnalytics?.ride_km ?? 0) + (todayAnalytics?.pickup_km ?? 0)).toFixed(1)} km`} /><AnalyticsRow Icon={Route} label={t('captain.lastRideKm')} value={todayAnalytics?.last_ride_km == null ? '—' : `${Number(todayAnalytics.last_ride_km).toFixed(1)} km`} last /></View>}</Pressable>
+          <Pressable accessibilityRole="button" onPress={() => { setWalletOpen(true); void refreshWallet(); }} style={[analyticsStyles.metricTile, expandedMetric && { width: '100%', flexBasis: 'auto', flexGrow: 0, flexShrink: 0 }]}><Text style={styles.summaryValue}>{walletError ? '—' : formatFare(walletBalance)}</Text><Text style={styles.summaryLabel}>{t('captain.wallet')}</Text></Pressable>
         </View>
         <Text style={styles.sheetHint}>{t('captain.homeSheetHint')}</Text>
     </DraggableMapSheet>}
+    <Modal visible={walletOpen} animationType="slide" onRequestClose={() => setWalletOpen(false)}>
+      <SafeAreaView style={styles.safe}><ScrollView contentContainerStyle={styles.bookings}>
+        <Pressable accessibilityRole="button" onPress={() => setWalletOpen(false)}><Text style={styles.bookingAction}>‹ {t('captain.walletBack')}</Text></Pressable>
+        <Text style={styles.bookingsTitle}>{t('captain.wallet')}</Text>
+        <Text style={styles.bottomDetail}>{t('captain.walletApprovedOnly')}</Text>
+        <Text style={styles.bottomTitle}>{t('captain.walletBalance', { amount: formatFare(walletBalance) })}</Text>
+        {!!walletError && <Text accessibilityRole="alert" style={styles.availabilityError}>{t(walletError)}</Text>}
+        {wallet.length === 0 && !walletError ? <Text style={styles.bookingsEmpty}>{t('captain.walletEmpty')}</Text> : null}
+        {wallet.map((item) => <View key={item.id} style={styles.booking}>
+          <Text style={styles.summaryValue}>+{formatFare(item.amount_paise / 100)} · {t('captain.walletBonus')}</Text>
+          <Text style={styles.bottomDetail}>{new Date(item.created_at).toLocaleDateString(i18n.resolvedLanguage === 'te' ? 'te-IN' : 'en-IN')} · {t(`captain.walletStatus.${item.status}`, { defaultValue: item.status })}</Text>
+          {!!item.review_note && item.status === 'rejected' && <Text style={styles.bottomDetail}>{item.review_note}</Text>}
+          {item.status === 'approved' && <Pressable accessibilityRole="button" disabled={walletBusy} onPress={() => void requestCashout(item.id)} style={styles.bookingDetailsButton}><Text style={styles.bookingDetailsButtonText}>{t(walletBusy ? 'captain.walletRequesting' : 'captain.walletCashout')}</Text></Pressable>}
+        </View>)}
+        <Text style={styles.bottomDetail}>{t('captain.walletManualPayout')}</Text>
+      </ScrollView></SafeAreaView>
+    </Modal>
     <View style={[styles.tabBar, { minHeight: tabBarHeight, paddingBottom: 11 + bottomInset }]}>
       <CaptainTab Icon={House} label={t('captain.tabHome')} active />
       <CaptainTab Icon={BookOpen} label={t('captain.tabBookings')} onPress={showBookings} />
