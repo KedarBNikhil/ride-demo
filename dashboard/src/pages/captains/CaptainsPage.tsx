@@ -6,7 +6,7 @@ import { Badge, Card, ErrorBlock, LoadingBlock, PageHeader, SearchInput, StatCar
 import { DataTable } from '@/components/DataTable';
 import { fetchCaptainRollups } from '@/lib/api';
 import type { CaptainRollup } from '@/lib/types';
-import { formatDate, formatDuration, formatFare, titleize } from '@/lib/format';
+import { formatAccountId, formatDate, formatDuration, formatFare, titleize } from '@/lib/format';
 
 export function CaptainsPage() {
   const navigate = useNavigate();
@@ -20,6 +20,7 @@ export function CaptainsPage() {
       (c) =>
         c.full_name?.toLowerCase().includes(q) ||
         c.phone?.includes(q) ||
+        formatAccountId(c.account_number, 'captain').toLowerCase().includes(q) ||
         c.captain_id.toLowerCase().startsWith(q),
     );
   }, [rollups.data, search]);
@@ -51,7 +52,7 @@ export function CaptainsPage() {
       <Card>
         <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
           <h2 className="text-sm font-semibold text-slate-700">{filtered.length} captains</h2>
-          <SearchInput value={search} onChange={setSearch} placeholder="Search name or phone…" />
+          <SearchInput value={search} onChange={setSearch} placeholder="Search name, phone or account ID…" />
         </div>
         <DataTable<CaptainRollup>
           data={filtered}
@@ -71,7 +72,7 @@ export function CaptainsPage() {
                     ) : null}
                   </div>
                   <div className="text-xs text-slate-400">
-                    {c.row.original.phone ?? '—'} · {titleize(c.row.original.vehicle_type)}
+                    {c.row.original.phone ?? '—'} · {formatAccountId(c.row.original.account_number, 'captain')} · {titleize(c.row.original.vehicle_type)}
                   </div>
                 </div>
               ),

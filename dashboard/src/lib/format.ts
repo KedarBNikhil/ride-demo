@@ -70,3 +70,5 @@ export function initialsOf(name: string | null | undefined, fallback = '?'): str
     .map((p) => p[0]!.toUpperCase())
     .join('');
 }
+
+export const formatAccountId = (number: number | null | undefined, role: 'customer' | 'captain') => number == null ? 'ID unavailable' : `${role === 'customer' ? 'CUS' : 'CAP'}-${String(number).padStart(6, '0')}`;

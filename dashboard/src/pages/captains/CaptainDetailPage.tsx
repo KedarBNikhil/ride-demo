@@ -4,7 +4,7 @@ import { Badge, Card, ErrorBlock, LoadingBlock, PageHeader, StatCard, StatusBadg
 import { DataTable } from '@/components/DataTable';
 import { fetchCaptainDetail, fetchPayoutQueue } from '@/lib/api';
 import type { EarningsLedgerEntry, OnlineSession, Ride } from '@/lib/types';
-import { formatDateTime, formatDuration, formatFare, titleize } from '@/lib/format';
+import { formatAccountId, formatDateTime, formatDuration, formatFare, titleize } from '@/lib/format';
 
 export function CaptainDetailPage() {
   const { captainId = '' } = useParams();
@@ -26,7 +26,7 @@ export function CaptainDetailPage() {
     <>
       <PageHeader
         title={rollup.full_name ?? 'Unnamed captain'}
-        subtitle={`${rollup.phone ?? 'no phone'} · ${titleize(rollup.vehicle_type)} · signed up ${formatDateTime(rollup.signed_up_at ?? null)}`}
+        subtitle={`${formatAccountId(rollup.account_number, 'captain')} · ${rollup.phone ?? 'no phone'} · ${titleize(rollup.vehicle_type)} · signed up ${formatDateTime(rollup.signed_up_at ?? null)}`}
         actions={
           <Link to="/captains" className="text-sm font-medium text-indigo-600 hover:underline">
             ← All captains

@@ -113,6 +113,17 @@ export async function fetchOnlineCaptains(): Promise<CaptainRollup[]> {
   return (rows ?? []) as CaptainRollup[];
 }
 
+// Resolve the canonical account number assigned to each profile by the database.
+async function accountNumbers(ids: string[]): Promise<Map<string, number>> {
+  const uniqueIds = [...new Set(ids.filter(Boolean))];
+  const numbers = new Map<string, number>();
+  for (let i = 0; i < uniqueIds.length; i += 200) {
+    const rows = await unwrap(() => supabase!.from('profiles').select('id, account_number').in('id', uniqueIds.slice(i, i + 200)));
+    for (const row of rows ?? []) numbers.set(row.id, Number(row.account_number));
+  }
+  return numbers;
+}
+
 // --------------------------------------------------------------- Customers
 
 export async function fetchCustomerRollups(): Promise<CustomerRollup[]> {
@@ -123,7 +134,9 @@ export async function fetchCustomerRollups(): Promise<CustomerRollup[]> {
       .order('last_ride_at', { ascending: false, nullsFirst: false })
       .limit(500),
   );
-  return (rows ?? []) as CustomerRollup[];
+  const customers = (rows ?? []) as CustomerRollup[];
+  const ids = await accountNumbers(customers.map((c) => c.customer_id));
+  return customers.map((c) => ({ ...c, account_number: ids.get(c.customer_id) }));
 }
 
 export interface CustomerDetail {
@@ -152,7 +165,7 @@ export async function fetchCustomerDetail(customerId: string): Promise<CustomerD
     ),
   ]);
   return {
-    rollup: ((rollupRows ?? []) as CustomerRollup[])[0] ?? {},
+    rollup: { ...(((rollupRows ?? []) as CustomerRollup[])[0] ?? {}), account_number: (await accountNumbers([customerId])).get(customerId) },
     rides: (rides ?? []) as Ride[],
     issues: (issues ?? []) as CustomerPaymentIssue[],
     entitlements: (entitlements ?? []) as PromotionEntitlement[],
@@ -169,7 +182,9 @@ export async function fetchCaptainRollups(): Promise<CaptainRollup[]> {
       .order('last_ride_at', { ascending: false, nullsFirst: false })
       .limit(500),
   );
-  return (rows ?? []) as CaptainRollup[];
+  const captains = (rows ?? []) as CaptainRollup[];
+  const ids = await accountNumbers(captains.map((c) => c.captain_id));
+  return captains.map((c) => ({ ...c, account_number: ids.get(c.captain_id) }));
 }
 
 export interface CaptainDetail {
@@ -207,7 +222,7 @@ export async function fetchCaptainDetail(captainId: string): Promise<CaptainDeta
     ),
   ]);
   return {
-    rollup: ((rollupRows ?? []) as CaptainRollup[])[0] ?? {},
+    rollup: { ...(((rollupRows ?? []) as CaptainRollup[])[0] ?? {}), account_number: (await accountNumbers([captainId])).get(captainId) },
     rides: (rides ?? []) as Ride[],
     ledger: (ledger ?? []) as EarningsLedgerEntry[],
     sessions: (sessions ?? []) as OnlineSession[],
@@ -328,7 +343,15 @@ export async function fetchCaptainRideVerificationQueue(status: 'PENDING' | 'APP
   const rows = await unwrap(() =>
     supabase!.rpc('operator_captain_ride_verification_queue', { p_status: status === 'all' ? null : status }),
   );
-  return (rows ?? []) as CaptainRideVerificationRow[];
+  const verifications = (rows ?? []) as CaptainRideVerificationRow[];
+  const rideCustomers = new Map<string, string>();
+  const rideIds = verifications.map((row) => row.ride_id);
+  for (let i = 0; i < rideIds.length; i += 200) {
+    const rides = await unwrap(() => supabase!.from('rides').select('id, customer_id').in('id', rideIds.slice(i, i + 200)));
+    for (const ride of rides ?? []) rideCustomers.set(ride.id, ride.customer_id);
+  }
+  const ids = await accountNumbers([...verifications.map((row) => row.captain_id), ...rideCustomers.values()]);
+  return verifications.map((row) => ({ ...row, captain_account_number: ids.get(row.captain_id), customer_account_number: ids.get(rideCustomers.get(row.ride_id) ?? '') }));
 }
 
 export async function fetchRideGpsEvidence(rideId: string): Promise<RideGpsEvidence> {

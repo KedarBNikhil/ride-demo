@@ -405,10 +405,22 @@ export const rideDispatchService = {
   subscribeToRideMessages(rideId: string, onMessages: (messages: RideMessage[]) => void, onError?: (error: Error) => void) {
     if (!supabase) return () => {};
     const client = supabase;
-    const refresh = () => { void this.getRideMessages(rideId).then(onMessages).catch((error) => onError?.(error)); };
+    let active = true;
+    let refreshing = false;
+    let refreshPending = false;
+    const refresh = () => {
+      if (!active) return;
+      if (refreshing) { refreshPending = true; return; }
+      refreshing = true;
+      void this.getRideMessages(rideId).then((messages) => { if (active) onMessages(messages); }).catch((error) => { if (active) onError?.(error); }).finally(() => {
+        refreshing = false;
+        if (active && refreshPending) { refreshPending = false; refresh(); }
+      });
+    };
     refresh();
+    const interval = setInterval(refresh, 30_000);
     const channel = client.channel(`ride-messages:${rideId}:${++rideSubscriptionSequence}`).on('postgres_changes', { event: '*', schema: 'public', table: 'ride_messages', filter: `ride_id=eq.${rideId}` }, refresh).subscribe();
-    return () => { void client.removeChannel(channel); };
+    return () => { active = false; clearInterval(interval); void client.removeChannel(channel); };
   },
 
   async issueCustomerPickupOtp(rideId: string) {

@@ -1,15 +1,17 @@
+import { useCustomerText } from '../utils/customerText';
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ScreenShell } from '../components/ScreenShell';
 import { colors, fontFamily, fontSize, layout, radii } from '../theme';
 
 export function HelpScreen({ onBack, onSupportIssues }: { onBack: () => void; onSupportIssues: () => void }) {
-  return <ScreenShell back={onBack} title="Help">
+  const tr = useCustomerText();
+  return <ScreenShell back={onBack} title={tr('Help')}>
     <View style={styles.rows}>
       <Pressable accessibilityRole="button" onPress={onSupportIssues} style={styles.row}>
         <View style={styles.copy}>
-          <Text style={styles.title}>Support & issues</Text>
-          <Text style={styles.subtitle}>View your raised issues and support updates</Text>
+          <Text style={styles.title}>{tr('Support & issues')}</Text>
+          <Text style={styles.subtitle}>{tr('View your raised issues and support updates')}</Text>
         </View>
         <Text style={styles.chevron}>›</Text>
       </Pressable>

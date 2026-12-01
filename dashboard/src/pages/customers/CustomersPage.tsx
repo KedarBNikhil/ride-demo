@@ -6,7 +6,7 @@ import { Card, ErrorBlock, LoadingBlock, PageHeader, SearchInput, StatCard } fro
 import { DataTable } from '@/components/DataTable';
 import { fetchCustomerRollups } from '@/lib/api';
 import type { CustomerRollup } from '@/lib/types';
-import { formatDate, formatFare, titleize } from '@/lib/format';
+import { formatAccountId, formatDate, formatFare, titleize } from '@/lib/format';
 
 export function CustomersPage() {
   const navigate = useNavigate();
@@ -20,6 +20,7 @@ export function CustomersPage() {
       (c) =>
         c.full_name?.toLowerCase().includes(q) ||
         c.phone?.includes(q) ||
+        formatAccountId(c.account_number, 'customer').toLowerCase().includes(q) ||
         c.customer_id.toLowerCase().startsWith(q),
     );
   }, [rollups.data, search]);
@@ -52,7 +53,7 @@ export function CustomersPage() {
       <Card>
         <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
           <h2 className="text-sm font-semibold text-slate-700">{filtered.length} customers</h2>
-          <SearchInput value={search} onChange={setSearch} placeholder="Search name or phone…" />
+          <SearchInput value={search} onChange={setSearch} placeholder="Search name, phone or account ID…" />
         </div>
         <DataTable<CustomerRollup>
           data={filtered}
@@ -65,7 +66,7 @@ export function CustomersPage() {
               cell: (c) => (
                 <div>
                   <div className="font-medium text-slate-800">{c.getValue<string>() ?? 'Unnamed'}</div>
-                  <div className="text-xs text-slate-400">{c.row.original.phone ?? '—'}</div>
+                  <div className="text-xs text-slate-400">{c.row.original.phone ?? '—'} · {formatAccountId(c.row.original.account_number, 'customer')}</div>
                 </div>
               ),
             },

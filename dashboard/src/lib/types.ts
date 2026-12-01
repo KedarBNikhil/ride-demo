@@ -86,6 +86,7 @@ export interface CancellationBreakdown {
 }
 
 export interface CustomerRollup {
+  account_number?: number;
   customer_id: string;
   phone: string | null;
   full_name: string | null;
@@ -101,6 +102,7 @@ export interface CustomerRollup {
 }
 
 export interface CaptainRollup {
+  account_number?: number;
   captain_id: string;
   phone: string | null;
   full_name: string | null;
@@ -173,6 +175,8 @@ export interface PayoutQueueRow {
 }
 
 export interface CaptainRideVerificationRow {
+  customer_account_number?: number;
+  captain_account_number?: number;
   compensation_id: string;
   ride_id: string;
   captain_id: string;

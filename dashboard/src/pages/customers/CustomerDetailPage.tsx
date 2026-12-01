@@ -4,7 +4,7 @@ import { Card, ErrorBlock, LoadingBlock, PageHeader, StatCard, StatusBadge } fro
 import { DataTable } from '@/components/DataTable';
 import { fetchCustomerDetail } from '@/lib/api';
 import type { Ride } from '@/lib/types';
-import { formatDateTime, formatFare, formatKm, titleize } from '@/lib/format';
+import { formatAccountId, formatDateTime, formatFare, formatKm, titleize } from '@/lib/format';
 
 export function CustomerDetailPage() {
   const { customerId = '' } = useParams();
@@ -24,7 +24,7 @@ export function CustomerDetailPage() {
     <>
       <PageHeader
         title={rollup.full_name ?? 'Unnamed customer'}
-        subtitle={`${rollup.phone ?? 'no phone'} · signed up ${formatDateTime(rollup.signed_up_at ?? null)}`}
+        subtitle={`${formatAccountId(rollup.account_number, 'customer')} · ${rollup.phone ?? 'no phone'} · signed up ${formatDateTime(rollup.signed_up_at ?? null)}`}
         actions={
           <Link to="/customers" className="text-sm font-medium text-indigo-600 hover:underline">
             ← All customers

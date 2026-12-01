@@ -25,14 +25,14 @@ function AnalyticsRow({ Icon, label, value, last }: { Icon: LucideIcon; label: s
 export function CaptainDashboardScreen({ online, timeoutNotice, onToggle, onSettings, onBookings, onEarnings, onRequest, request, onAccept, onReject, requestCycle, onResumeRide }: { online: boolean; timeoutNotice?: string | null; onToggle: () => void; onSettings: () => void; onBookings?: () => void; onEarnings?: () => void; onRequest: (request: CaptainRideRequest | null) => void; request: CaptainRideRequest | null; onAccept: () => Promise<void>; onReject: () => void; requestCycle: number; onResumeRide?: (ride: CaptainActiveRide) => void }) {
   const { t, i18n } = useTranslation(); const { bottomInset, tabBarHeight } = useBottomTabBarMetrics(); const mapRef = useRef<MapView>(null); const [location, setLocation] = useState<LiveCoordinate | null>(null); const [locationUnavailable, setLocationUnavailable] = useState(false); const [availabilitySaving, setAvailabilitySaving] = useState(false); const [availabilityError, setAvailabilityError] = useState(false); const [today, setToday] = useState({ earnings: 0, trips: 0, bonuses: 0 }); const [todayAnalytics, setTodayAnalytics] = useState<Awaited<ReturnType<typeof captainEarningsService.getDailyAnalytics>>>(null); const [expandedMetric, setExpandedMetric] = useState<'earnings' | 'trips' | null>(null);
   const [walletOpen, setWalletOpen] = useState(false);
-  const [wallet, setWallet] = useState<Array<{ id: string; ride_id: string; amount_paise: number; status: string; created_at: string; review_note: string | null }>>([]);
+  const [wallet, setWallet] = useState<Array<{ id: string; ride_id: string; amount_paise: number; status: string; created_at: string; review_note: string | null; kind: 'bonus' | 'free_ride' }>>([]);
   const [walletError, setWalletError] = useState('');
   const [walletBusy, setWalletBusy] = useState(false);
   const refreshWallet = useCallback(async () => {
     if (!supabase) { setWalletError('captain.walletUnavailable'); return; }
-    const { data, error } = await supabase.rpc('captain_wallet_snapshot');
-    if (error) { setWalletError('captain.walletUnavailable'); return; }
-    setWalletError(''); setWallet(data ?? []);
+    const [bonus, rides] = await Promise.all([supabase.rpc('captain_wallet_snapshot'), supabase.rpc('captain_free_ride_wallet')]);
+    if (bonus.error || rides.error) { setWalletError('captain.walletUnavailable'); return; }
+    setWalletError(''); setWallet([...(bonus.data ?? []).map((row: any) => ({ ...row, kind: 'bonus' as const })), ...(rides.data ?? []).map((row: any) => ({ ...row, kind: 'free_ride' as const }))].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)));
   }, []);
   useFocusEffect(useCallback(() => { void refreshWallet(); const timer = setInterval(() => void refreshWallet(), 30000); return () => clearInterval(timer); }, [refreshWallet]));
   useEffect(() => rideDispatchService.subscribeToCaptainRides(() => { void refreshWallet(); }), [refreshWallet]);
@@ -147,14 +147,15 @@ export function CaptainDashboardScreen({ online, timeoutNotice, onToggle, onSett
         <Pressable accessibilityRole="button" onPress={() => setWalletOpen(false)}><Text style={styles.bookingAction}>‹ {t('captain.walletBack')}</Text></Pressable>
         <Text style={styles.bookingsTitle}>{t('captain.wallet')}</Text>
         <Text style={styles.bottomDetail}>{t('captain.walletApprovedOnly')}</Text>
+        <Text style={styles.bottomDetail}>{t('captain.walletRidePaymentInfo')}</Text>
         <Text style={styles.bottomTitle}>{t('captain.walletBalance', { amount: formatFare(walletBalance) })}</Text>
         {!!walletError && <Text accessibilityRole="alert" style={styles.availabilityError}>{t(walletError)}</Text>}
         {wallet.length === 0 && !walletError ? <Text style={styles.bookingsEmpty}>{t('captain.walletEmpty')}</Text> : null}
         {wallet.map((item) => <View key={item.id} style={styles.booking}>
-          <Text style={styles.summaryValue}>+{formatFare(item.amount_paise / 100)} · {t('captain.walletBonus')}</Text>
-          <Text style={styles.bottomDetail}>{new Date(item.created_at).toLocaleDateString(i18n.resolvedLanguage === 'te' ? 'te-IN' : 'en-IN')} · {t(`captain.walletStatus.${item.status}`, { defaultValue: item.status })}</Text>
+          <Text style={styles.summaryValue}>+{formatFare(item.amount_paise / 100)} · {t(item.kind === 'free_ride' ? 'captain.walletFreeRide' : 'captain.walletBonus')}</Text>
+          <Text style={styles.bottomDetail}>{new Date(item.created_at).toLocaleDateString(i18n.resolvedLanguage === 'te' ? 'te-IN' : 'en-IN')} · {item.kind === 'free_ride' && item.status === 'approved' ? t('captain.walletRideApproved') : t(`captain.walletStatus.${item.status}`, { defaultValue: item.status })}</Text>
           {!!item.review_note && item.status === 'rejected' && <Text style={styles.bottomDetail}>{item.review_note}</Text>}
-          {item.status === 'approved' && <Pressable accessibilityRole="button" disabled={walletBusy} onPress={() => void requestCashout(item.id)} style={styles.bookingDetailsButton}><Text style={styles.bookingDetailsButtonText}>{t(walletBusy ? 'captain.walletRequesting' : 'captain.walletCashout')}</Text></Pressable>}
+          {item.kind === 'bonus' && item.status === 'approved' && <Pressable accessibilityRole="button" disabled={walletBusy} onPress={() => void requestCashout(item.id)} style={styles.bookingDetailsButton}><Text style={styles.bookingDetailsButtonText}>{t(walletBusy ? 'captain.walletRequesting' : 'captain.walletCashout')}</Text></Pressable>}
         </View>)}
         <Text style={styles.bottomDetail}>{t('captain.walletManualPayout')}</Text>
       </ScrollView></SafeAreaView>

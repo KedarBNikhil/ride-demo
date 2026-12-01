@@ -38,6 +38,7 @@ export function CustomerRideChat({ rideId, captainName, onBack }: { rideId: stri
     try {
       await rideDispatchService.sendRideMessage(rideId, message);
       setBody('');
+      void rideDispatchService.getRideMessages(rideId).then(setMessages).catch(() => undefined);
       requestAnimationFrame(() => inputRef.current?.focus());
     } catch {
       setError(t('rides.chatSendFailed'));
