@@ -35,7 +35,7 @@ import { customerAuthService } from '../services/customerAuth';
 import { toIndianE164 } from '../services/authMode';
 import { rideCreationService, type CancellationReason } from '../services/rideCreation';
 import { isCustomerActiveRideStatus, rideDispatchService, type AssignedCaptainDetails, type CustomerCoupon, type CustomerIssueHistoryItem, type CustomerPromotionStatus, type DispatchRide, type RideStatus } from '../services/rideDispatch';
-import { googleMapsService, type PlaceSuggestion, type RouteDistanceCandidate } from '../services/googleMaps';
+import { googleMapsService, type NearbyPlace, type PlaceSuggestion, type RouteDistanceCandidate } from '../services/googleMaps';
 import { offlineLocationCatalogue, type OfflineLocation } from '../services/offlineLocationCatalogue';
 import { decodeGooglePolyline } from '../utils/polyline';
 import { calculateFare } from '../services/fareEngine';
@@ -1070,6 +1070,7 @@ export function RideTypeScreen({
   onPassengerCountChange,
   onPaymentPreferenceChange,
   onRouteQuote,
+  onChooseNearbyPoint,
   onNext,
   onBack,
   onEditLocation,
@@ -1083,6 +1084,7 @@ export function RideTypeScreen({
   onPassengerCountChange: (count: number) => void;
   onPaymentPreferenceChange: (preference: PaymentPreference, upiApp?: UpiApp) => void;
   onRouteQuote: (quote: RouteQuote) => void;
+  onChooseNearbyPoint: (target: LocationTarget, address: string, coordinate: Coordinate) => void;
   onNext: (ride: CustomerRide) => void;
   onBack: () => void;
   onEditLocation: (target: LocationTarget) => void;
@@ -1090,7 +1092,7 @@ export function RideTypeScreen({
   unavailableMessage?: string;
   onUnavailableMessageHidden: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { bottomInset } = useBottomTabBarMetrics();
   const { height: windowHeight } = useWindowDimensions();
   // Keep both vehicle choices readable before asking the customer to drag the
@@ -1107,6 +1109,8 @@ export function RideTypeScreen({
   const [rideSheetExpanded, setRideSheetExpanded] = useState(false);
   const [paymentPickerOpen, setPaymentPickerOpen] = useState(false);
   const [offersOpen, setOffersOpen] = useState(false);
+  const [nearbyPickup, setNearbyPickup] = useState<{ key: string; places: NearbyPlace[] } | null>(null);
+  const [nearbyDrop, setNearbyDrop] = useState<{ key: string; places: NearbyPlace[] } | null>(null);
   const mapRef = useRef<MapView>(null);
   const pickupCoordinate = ride.pickupCoordinate ?? locationCoordinate(ride.pickup, 0);
   const dropCoordinate = ride.dropCoordinate ?? locationCoordinate(ride.drop, 1);
@@ -1117,6 +1121,36 @@ export function RideTypeScreen({
   const encodedPolyline = typeof routeQuote?.encodedPolyline === 'string' ? routeQuote.encodedPolyline : '';
   const routeCoordinates = decodeGooglePolyline(encodedPolyline);
   const hasValidRouteQuote = hasUsableRouteQuote(routeQuote);
+  const pickupNearbyKey = `${pickupCoordinate.latitude},${pickupCoordinate.longitude},${i18n.language}`;
+  const dropNearbyKey = `${dropCoordinate.latitude},${dropCoordinate.longitude},${i18n.language}`;
+  const pickupPoints = nearbyPickup?.key === pickupNearbyKey ? nearbyPickup.places : [];
+  const dropPoints = nearbyDrop?.key === dropNearbyKey ? nearbyDrop.places : [];
+  const nearbyChoices = Array.from({ length: Math.max(pickupPoints.length, dropPoints.length) }, (_, index) => [
+    pickupPoints[index] ? { target: 'pickup' as const, place: pickupPoints[index], index } : null,
+    dropPoints[index] ? { target: 'drop' as const, place: dropPoints[index], index } : null,
+  ]).flat().filter((choice): choice is { target: LocationTarget; place: NearbyPlace; index: number } => choice !== null);
+
+  useEffect(() => {
+    if (missingLocation) return;
+    let active = true;
+    googleMapsService.nearbyPlaces(pickupCoordinate, i18n.language).then((items) => {
+      if (active) setNearbyPickup({ key: pickupNearbyKey, places: items.filter((item) => straightLineDistanceMeters(pickupCoordinate, item.coordinate) >= 8).slice(0, 4) });
+    }).catch(() => { if (active) setNearbyPickup({ key: pickupNearbyKey, places: [] }); });
+    return () => { active = false; };
+  }, [missingLocation, pickupNearbyKey]);
+  useEffect(() => {
+    if (missingLocation) return;
+    let active = true;
+    googleMapsService.nearbyPlaces(dropCoordinate, i18n.language).then((items) => {
+      if (active) setNearbyDrop({ key: dropNearbyKey, places: items.filter((item) => straightLineDistanceMeters(dropCoordinate, item.coordinate) >= 8).slice(0, 4) });
+    }).catch(() => { if (active) setNearbyDrop({ key: dropNearbyKey, places: [] }); });
+    return () => { active = false; };
+  }, [missingLocation, dropNearbyKey]);
+  const chooseNearbyPoint = (target: LocationTarget, place: NearbyPlace) => {
+    setRouteQuote(undefined);
+    setRouteLoading(true);
+    onChooseNearbyPoint(target, `${place.name}, ${place.address}`, place.coordinate);
+  };
 
   useEffect(() => {
     if (missingLocation) onInvalidRoute(missingLocation);
@@ -1181,12 +1215,20 @@ export function RideTypeScreen({
     <MapView ref={mapRef} provider={mapProvider} initialRegion={NANDYAL} style={StyleSheet.absoluteFill}>
       <Marker coordinate={pickupCoordinate} pinColor={colors.success} title={t('rides.pickup')} />
       <Marker coordinate={dropCoordinate} pinColor={colors.accent} title={t('rides.drop')} />
+      {pickupPoints.map((place, index) => <Marker key={`pickup-${place.id}`} coordinate={place.coordinate} title={place.name} onPress={() => chooseNearbyPoint('pickup', place)}><View style={[styles.nearbyMarker, styles.nearbyPickupMarker]}><Text style={styles.nearbyMarkerText}>{index + 1}</Text></View></Marker>)}
+      {dropPoints.map((place, index) => <Marker key={`drop-${place.id}`} coordinate={place.coordinate} title={place.name} onPress={() => chooseNearbyPoint('drop', place)}><View style={styles.nearbyMarker}><Text style={styles.nearbyMarkerText}>{index + 1}</Text></View></Marker>)}
       {routeCoordinates.length > 1 && <Polyline coordinates={routeCoordinates} strokeColor={colors.primaryDark} strokeWidth={5} />}
     </MapView>
     <View style={styles.rideOptionsTop}>
       <Pressable onPress={onBack} accessibilityRole="button" style={[styles.rideOptionsBack, styles.rideOptionsBackFloating, shadows.soft]}><Text style={styles.rideOptionsBackText}>‹</Text></Pressable>
       <View style={[styles.routeSummary, shadows.soft]}><Pressable onPress={() => onEditLocation('pickup')} accessibilityRole="button" style={styles.routeSummaryPlace}><Text style={styles.routeSummaryDot}>●</Text><Text style={styles.routeSummaryText} numberOfLines={1}>{ride.pickup}</Text></Pressable><Text style={styles.routeSummaryArrow}>→</Text><Pressable onPress={() => onEditLocation('drop')} accessibilityRole="button" style={styles.routeSummaryPlace}><Text style={[styles.routeSummaryDot, styles.routeSummaryDropDot]}>●</Text><Text style={styles.routeSummaryText} numberOfLines={1}>{ride.drop}</Text></Pressable></View>
     </View>
+    {(pickupPoints.length > 0 || dropPoints.length > 0) && <View style={styles.nearbyInline}>
+      <Text style={styles.nearbyInlineHint}>{t('rides.nearbyInlineHint')}</Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.nearbyInlineList}>
+        {nearbyChoices.map(({ target, place, index }) => <Pressable key={`${target}-${place.id}`} accessibilityRole="button" onPress={() => chooseNearbyPoint(target, place)} style={[styles.nearbyInlineChoice, target === 'drop' && styles.nearbyDropChoice]}><Text style={styles.nearbyInlineText} numberOfLines={1}>{t(target === 'pickup' ? 'rides.pickup' : 'rides.drop')} {index + 1} · {place.name}</Text></Pressable>)}
+      </ScrollView>
+    </View>}
     <View style={styles.rideOptionsBottom}>
       {unavailableMessage && <View style={[styles.searchUnavailableBanner, shadows.soft]}><Text style={styles.searchUnavailableBannerText}>{unavailableMessage}</Text></View>}
       <Reanimated.View style={[styles.rideOptionsSheet, { bottom: bottomInset + fixedActionsHeight, height: rideSheetHeight }, rideSheetAnimatedStyle, shadows.card]}>
@@ -1906,6 +1948,15 @@ export function CustomerTabBar({ active, onHome, onBookings, onProfile }: { acti
 /* ─────────────────────────── STYLES ─────────────────────────── */
 
 const styles = StyleSheet.create({
+  nearbyInline: { position: 'absolute', top: 78, left: 12, right: 12, backgroundColor: 'rgba(255,255,255,0.96)', borderRadius: 12, paddingTop: 7, paddingBottom: 7, elevation: 3 },
+  nearbyInlineHint: { paddingHorizontal: 10, paddingBottom: 4, color: colors.textSecondary, fontSize: 11 },
+  nearbyInlineList: { paddingHorizontal: 8, gap: 6 },
+  nearbyInlineChoice: { backgroundColor: '#e5f6eb', borderRadius: 14, paddingHorizontal: 10, paddingVertical: 7, maxWidth: 210 },
+  nearbyDropChoice: { backgroundColor: '#fff0e8' },
+  nearbyInlineText: { color: colors.textPrimary, fontFamily: fontFamilyBold, fontSize: 11 },
+  nearbyMarker: { backgroundColor: '#df6927', borderRadius: 13, width: 26, height: 26, alignItems: 'center', justifyContent: 'center', borderColor: '#fff', borderWidth: 2 },
+  nearbyPickupMarker: { backgroundColor: colors.primaryDark },
+  nearbyMarkerText: { color: '#fff', fontFamily: fontFamilyBold, fontSize: 11 },
   introSafe: { flex: 1, backgroundColor: colors.primary },
   introContent: { alignItems: 'center', flex: 1, justifyContent: 'center', paddingHorizontal: 24, paddingVertical: 32 },
   introBrand: { color: colors.textOnPrimary, fontFamily, fontSize: 46, fontWeight: '900' },

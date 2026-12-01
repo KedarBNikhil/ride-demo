@@ -2,7 +2,7 @@ export type FareRideType = 'bike' | 'auto';
 
 // Matches the server-side create_routed_ride tariff. Keep this version in
 // sync whenever either implementation changes.
-export const SOFT_LAUNCH_FARE_RULE_VERSION = 'google-routes-fare-v2-2026-11-22';
+export const SOFT_LAUNCH_FARE_RULE_VERSION = 'google-routes-fare-v3-2026-12-01';
 
 export type FareInput = {
   rideType: FareRideType;
@@ -45,7 +45,7 @@ const FARE_RULES: Record<FareRideType, FareRule> = {
   },
   bike: {
     includedTripMeters: 2_000,
-    baseFare: () => 18,
+    baseFare: () => 16,
     distanceBlockMeters: 100,
     distanceBlockFare: 1,
     pickupFreeMeters: 800,

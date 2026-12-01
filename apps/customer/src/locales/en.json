@@ -191,6 +191,7 @@
     "medical": "Government General Hospital, Nandyal"
   },
   "rides": {
+    "nearbyInlineHint": "Tap a point to change pickup or drop",
     "bike": "Bike",
     "auto": "Auto",
     "bikeDetail": "Quick and economical",

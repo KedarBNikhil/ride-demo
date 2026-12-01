@@ -23,7 +23,8 @@ import { SaveAddressPickerScreen, SavedAddressesScreen } from '../screens/SavedA
 import { customerRideLifecycle, isCustomerActiveRideStatus, rideDispatchService, type DispatchRide, type RideStatus } from '../services/rideDispatch';
 import { configurePushNotifications, registerPushNotifications, subscribeToCustomerRideNotificationResponses } from '../services/pushNotifications';
 import { supabase } from '../lib/supabase';
-import { missingCustomerBookingLocation, toReusableCustomerBookingDraft } from '../services/customerBookingDraft';
+import { missingCustomerBookingLocation, toReusableCustomerBookingDraft, withNearbyBookingPoint } from '../services/customerBookingDraft';
+import { customerSessionChanged, shouldRefreshCustomerOnResume } from './customerRefreshPolicy';
 import { colors } from '../theme';
 
 const Stack = createNativeStackNavigator();
@@ -56,12 +57,14 @@ export function CustomerAppNavigator() {
   const [locationTarget, setLocationTarget] = useState<'pickup' | 'drop'>('pickup');
   const [customerSessionReady, setCustomerSessionReady] = useState(false);
   const [hasCustomerSession, setHasCustomerSession] = useState(false);
+  const [customerSessionUserId, setCustomerSessionUserId] = useState<string | null>(null);
   const customerRideRef = useRef(customerRide);
   const activeRideSyncRef = useRef<Promise<DispatchRide | null> | null>(null);
   const customerRideSyncPendingRef = useRef(false);
   const reconcileCustomerRideRef = useRef<() => Promise<DispatchRide | null>>(async () => null);
   const activeRideRedirectRef = useRef<string | null>(null);
   const dismissedCompletedRideIdsRef = useRef(new Set<string>());
+  const customerBackgroundAtRef = useRef<number | null>(null);
 
   useEffect(() => { configurePushNotifications(); }, []);
   useEffect(() => {
@@ -81,9 +84,20 @@ export function CustomerAppNavigator() {
   useEffect(() => {
     if (!supabase) { setHasCustomerSession(false); setCustomerSessionReady(true); return; }
     let mounted = true;
-    const apply = (session: unknown) => { if (mounted) { setHasCustomerSession(Boolean(session)); setCustomerRideResolution(session ? 'resolving' : 'none'); setCustomerSessionReady(true); } };
-    void supabase.auth.getSession().then(({ data: { session } }) => apply(session)).catch(() => apply(null));
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => apply(session));
+    let previousUserId: string | null | undefined;
+    let authEventReceived = false;
+    const apply = (session: { user: { id: string } } | null) => {
+      if (!mounted) return;
+      const userId = session?.user.id ?? null;
+      if (!customerSessionChanged(previousUserId, userId)) return;
+      previousUserId = userId;
+      setCustomerSessionUserId(userId);
+      setHasCustomerSession(Boolean(userId));
+      setCustomerRideResolution(userId ? 'resolving' : 'none');
+      setCustomerSessionReady(true);
+    };
+    void supabase.auth.getSession().then(({ data: { session } }) => { if (!authEventReceived) apply(session); }).catch(() => { if (!authEventReceived) apply(null); });
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => { authEventReceived = true; apply(session); });
     return () => { mounted = false; subscription.unsubscribe(); };
   }, []);
   const customerRideFromDispatch = (ride: DispatchRide): CustomerRide => ({ id: ride.id, kind: ride.ride_type, passengerCount: ride.ride_type === 'auto' ? Number(ride.passenger_count ?? 1) : 1, pickup: ride.pickup_address, drop: ride.drop_address, ...(ride.pickup_latitude != null && ride.pickup_longitude != null ? { pickupCoordinate: { latitude: Number(ride.pickup_latitude), longitude: Number(ride.pickup_longitude) } } : {}), ...(ride.drop_latitude != null && ride.drop_longitude != null ? { dropCoordinate: { latitude: Number(ride.drop_latitude), longitude: Number(ride.drop_longitude) } } : {}) });
@@ -119,7 +133,7 @@ export function CustomerAppNavigator() {
     })();
     activeRideSyncRef.current = sync;
     try { return await sync; } finally { activeRideSyncRef.current = null; if (customerRideSyncPendingRef.current) { customerRideSyncPendingRef.current = false; void reconcileCurrentCustomerRide().catch(() => undefined); } }
-  }, [clearCustomerRide, customerSessionReady, hasCustomerSession, openCurrentCustomerRide]);
+  }, [clearCustomerRide, customerSessionReady, customerSessionUserId, hasCustomerSession, openCurrentCustomerRide]);
   reconcileCustomerRideRef.current = reconcileCurrentCustomerRide;
   const allowCustomerBooking = useCallback(async () => { try { const currentRide = await reconcileCurrentCustomerRide(); if (!currentRide) return true; openCurrentCustomerRide(currentRide); } catch { /* fail closed */ } return false; }, [openCurrentCustomerRide, reconcileCurrentCustomerRide]);
   const openCustomerTab = useCallback((tab: 'CustomerHome' | 'CustomerBookings' | 'CustomerProfile') => {
@@ -152,7 +166,20 @@ export function CustomerAppNavigator() {
     setCaptainRatingPrompt(null);
     void reconcileCurrentCustomerRide().catch(() => undefined);
   }, [reconcileCurrentCustomerRide]);
-  useEffect(() => { void reconcileCurrentCustomerRide().catch(() => undefined); const subscription = AppState.addEventListener('change', (nextState) => { if (nextState === 'active') void reconcileCurrentCustomerRide().catch(() => undefined); }); return () => subscription.remove(); }, [reconcileCurrentCustomerRide]);
+  useEffect(() => {
+    void reconcileCurrentCustomerRide().catch(() => undefined);
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState !== 'active') {
+        if (customerBackgroundAtRef.current == null) customerBackgroundAtRef.current = Date.now();
+        return;
+      }
+      const backgroundAt = customerBackgroundAtRef.current;
+      customerBackgroundAtRef.current = null;
+      const hasCurrentRide = Boolean(customerRideRef.current.id && !customerRideRef.current.id.startsWith('local-'));
+      if (shouldRefreshCustomerOnResume(backgroundAt, Date.now(), hasCurrentRide)) void reconcileCurrentCustomerRide().catch(() => undefined);
+    });
+    return () => subscription.remove();
+  }, [reconcileCurrentCustomerRide]);
   useEffect(() => { if (!customerRide.id || customerRide.id.startsWith('local-')) return; return rideDispatchService.subscribeToRide(customerRide.id, (ride) => { setCustomerRideStatus(ride.status); void reconcileCurrentCustomerRide().catch(() => undefined); }); }, [customerRide.id, reconcileCurrentCustomerRide]);
   useEffect(() => subscribeToCustomerRideNotificationResponses(({ rideId, type }) => { if (type === 'customer_support_message') { if (navigationRef.isReady()) (navigationRef.navigate as (name: string, params: { rideId: string }) => void)('CustomerPaymentIssueSupport', { rideId }); return; } void rideDispatchService.getRide(rideId).then((ride) => { void reconcileCustomerRideRef.current().then((currentRide) => { if (!currentRide && navigationRef.isReady() && ride.status === 'cancelled') navigationRef.reset({ index: 0, routes: [{ name: 'CustomerBookings' as never }] }); }).catch(() => undefined); }).catch(() => undefined); }), []);
   const chooseLanguage = async (next: AppLanguage) => { setLanguage(next); await i18n.changeLanguage(next); await AsyncStorage.setItem('sawaari.customer.language', next); setHasLanguage(true); };
@@ -164,7 +191,7 @@ export function CustomerAppNavigator() {
     <Stack.Screen name="CustomerSignup">{({ navigation }) => <CustomerSignupScreen language={language} onLanguageChange={(next) => { void chooseLanguage(next); }} onBack={() => navigation.goBack()} onComplete={() => navigation.reset({ index: 0, routes: [{ name: 'CustomerHome' }] })} />}</Stack.Screen>
     <Stack.Screen name="CustomerHome" options={{ animation: 'none' }}>{({ navigation }) => <CustomerHomeScreen ride={customerRide} hasActiveRide={customerRideResolution !== 'none' || isCustomerActiveRideStatus(customerRideStatus)} onBack={() => undefined} onProfile={() => openCustomerTab('CustomerProfile')} onBookings={() => openCustomerTab('CustomerBookings')} onSaveDestination={(address, coordinate) => navigation.navigate('SaveAddressPicker', { initial: { address, coordinate } })} onPickLocation={(target) => { void allowCustomerBooking().then((allowed) => { if (allowed) { setLocationTarget(target); navigation.navigate('LocationPicker'); } }); }} onChooseDestination={(drop, dropCoordinate, pickup, pickupCoordinate) => { void allowCustomerBooking().then((allowed) => { if (allowed) { setCustomerRide((ride) => ({ ...ride, pickup: pickup ?? ride.pickup, pickupCoordinate: pickupCoordinate ?? ride.pickupCoordinate, drop, dropCoordinate, routeQuote: undefined })); setLocationTarget('drop'); navigation.navigate('LocationPicker'); } }); }} onStartBooking={(pickup, pickupCoordinate) => { void allowCustomerBooking().then((allowed) => { if (allowed) { setCustomerRide((ride) => ({ ...ride, pickup, pickupCoordinate, routeQuote: undefined })); setLocationTarget('drop'); navigation.navigate('LocationPicker'); } }); }} onPickupHere={(pickup, pickupCoordinate) => { void allowCustomerBooking().then((allowed) => { if (allowed) { setCustomerRide((ride) => ({ ...ride, pickup, pickupCoordinate, routeQuote: undefined })); setLocationTarget('pickup'); navigation.navigate('LocationPicker'); } }); }} ratingPrompt={captainRatingPrompt} onDismissRating={() => setCaptainRatingPrompt(null)} onSkipRating={skipCaptainRating} />}</Stack.Screen>
     <Stack.Screen name="LocationPicker">{({ navigation }) => <LocationPickerScreen ride={customerRide} initialTarget={locationTarget} onBack={() => navigation.goBack()} onChange={(target, place, coordinate) => setCustomerRide((ride) => ({ ...ride, [target]: place, routeQuote: undefined, [target === 'pickup' ? 'pickupCoordinate' : 'dropCoordinate']: coordinate }))} onContinue={() => { void allowCustomerBooking().then((allowed) => { if (allowed) navigation.navigate('RideType'); }); }} />}</Stack.Screen>
-    <Stack.Screen name="RideType">{({ navigation }) => <RideTypeScreen ride={customerRide} selected={customerRide.kind} onBack={() => { if (navigation.canGoBack()) navigation.goBack(); else openCustomerHome(); }} onEditLocation={(target) => { void allowCustomerBooking().then((allowed) => { if (allowed) { setLocationTarget(target); navigation.navigate('LocationPicker'); } }); }} onInvalidRoute={(target) => { setLocationTarget(target); navigation.replace('LocationPicker'); }} onSelect={(kind) => setCustomerRide((ride) => ({ ...ride, kind, passengerCount: kind === 'bike' ? 1 : ride.passengerCount }))} onPassengerCountChange={(passengerCount) => setCustomerRide((ride) => ({ ...ride, passengerCount }))} onPaymentPreferenceChange={(paymentPreference, preferredUpiApp) => setCustomerRide((ride) => ({ ...ride, paymentPreference, preferredUpiApp }))} onRouteQuote={(routeQuote) => setCustomerRide((ride) => ({ ...ride, routeQuote }))} onNext={(bookingRide) => { void allowCustomerBooking().then((allowed) => { if (!allowed) return; const missingLocation = missingCustomerBookingLocation(bookingRide); if (missingLocation) { setLocationTarget(missingLocation); navigation.navigate('LocationPicker'); return; } navigation.navigate('BookingConfirm', { bookingRide }); }); }} unavailableMessage={searchUnavailableMessage ? 'No captains available at the moment. Please try again' : undefined} onUnavailableMessageHidden={() => setSearchUnavailableMessage(false)} />}</Stack.Screen>
+    <Stack.Screen name="RideType">{({ navigation }) => <RideTypeScreen ride={customerRide} selected={customerRide.kind} onBack={() => { if (navigation.canGoBack()) navigation.goBack(); else openCustomerHome(); }} onEditLocation={(target) => { void allowCustomerBooking().then((allowed) => { if (allowed) { setLocationTarget(target); navigation.navigate('LocationPicker'); } }); }} onInvalidRoute={(target) => { setLocationTarget(target); navigation.replace('LocationPicker'); }} onSelect={(kind) => setCustomerRide((ride) => ({ ...ride, kind, passengerCount: kind === 'bike' ? 1 : ride.passengerCount }))} onPassengerCountChange={(passengerCount) => setCustomerRide((ride) => ({ ...ride, passengerCount }))} onPaymentPreferenceChange={(paymentPreference, preferredUpiApp) => setCustomerRide((ride) => ({ ...ride, paymentPreference, preferredUpiApp }))} onRouteQuote={(routeQuote) => setCustomerRide((ride) => ({ ...ride, routeQuote }))} onChooseNearbyPoint={(target, address, coordinate) => setCustomerRide((ride) => withNearbyBookingPoint(ride, target, address, coordinate))} onNext={(bookingRide) => { void allowCustomerBooking().then((allowed) => { if (!allowed) return; const missingLocation = missingCustomerBookingLocation(bookingRide); if (missingLocation) { setLocationTarget(missingLocation); navigation.navigate('LocationPicker'); return; } navigation.navigate('BookingConfirm', { bookingRide }); }); }} unavailableMessage={searchUnavailableMessage ? 'No captains available at the moment. Please try again' : undefined} onUnavailableMessageHidden={() => setSearchUnavailableMessage(false)} />}</Stack.Screen>
     <Stack.Screen name="BookingConfirm">{({ navigation, route }) => { const bookingRide = (route.params as { bookingRide?: CustomerRide } | undefined)?.bookingRide ?? customerRide; return <BookingConfirmScreen ride={bookingRide} onBack={() => navigation.goBack()} onInvalidRoute={(target) => { setLocationTarget(target); navigation.replace('LocationPicker'); }} beforeBook={async () => { const missingLocation = missingCustomerBookingLocation(bookingRide); if (missingLocation) { setLocationTarget(missingLocation); navigation.replace('LocationPicker'); return false; } return allowCustomerBooking(); }} onBook={async (confirmedRide, rideId) => { customerRideRef.current = { ...confirmedRide, id: rideId, pickupOtp: undefined }; setCustomerRide(customerRideRef.current); setCustomerRideStatus('searching'); setCustomerRideResolution('active'); navigation.navigate('Searching'); }} />; }}</Stack.Screen>
     <Stack.Screen name="Searching">{({ navigation }) => <SearchingScreen rideId={customerRide.id} rideKind={customerRide.kind} pickupCoordinate={customerRide.pickupCoordinate} onBack={() => navigation.goBack()} onFound={() => navigation.replace('RideConfirmed')} onUnavailable={() => { clearCustomerRide(); setCustomerRideResolution('none'); setSearchUnavailableMessage(true); navigation.reset({ index: 0, routes: [{ name: 'RideType' }] }); }} onCancel={() => { setCustomerRideStatus(null); setCustomerRideResolution('none'); setCustomerRide((ride) => toReusableCustomerBookingDraft(ride)); navigation.reset({ index: 0, routes: [{ name: 'RideType' }] }); }} onHome={openCustomerHome} onBookings={() => openCustomerTab('CustomerBookings')} onProfile={() => openCustomerTab('CustomerProfile')} />}</Stack.Screen>
     <Stack.Screen name="RideConfirmed">{({ navigation }) => <RideConfirmedScreen ride={customerRide} onHome={openCustomerHome} onCancelled={() => { setCustomerRideStatus('cancelled'); setCustomerRideResolution('none'); setCustomerRide((ride) => ({ ...ride, routeQuote: undefined, pickupOtp: undefined })); navigation.reset({ index: 0, routes: [{ name: 'CustomerHome' }] }); }} onBookings={() => openCustomerTab('CustomerBookings')} onProfile={() => openCustomerTab('CustomerProfile')} onOpenChat={(rideId, captainName) => navigation.navigate('CustomerRideChat', { rideId, captainName })} onPickupOtpIssued={(pickupOtp) => setCustomerRide((currentRide) => currentRide.id === customerRide.id ? { ...currentRide, pickupOtp } : currentRide)} onShareLiveRide={(rideId) => navigation.navigate('LiveRideShare', { rideId })} />}</Stack.Screen>

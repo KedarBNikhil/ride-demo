@@ -2,6 +2,10 @@ import type { CustomerRide, Coordinate } from '../screens/CustomerScreens';
 
 type RouteLocationTarget = 'pickup' | 'drop';
 
+export function withNearbyBookingPoint(ride: CustomerRide, target: RouteLocationTarget, address: string, coordinate: Coordinate): CustomerRide {
+  return { ...ride, [target]: address, [target === 'pickup' ? 'pickupCoordinate' : 'dropCoordinate']: coordinate, routeQuote: undefined };
+}
+
 function hasUsableCoordinate(coordinate: Coordinate | undefined) {
   return Boolean(
     coordinate &&

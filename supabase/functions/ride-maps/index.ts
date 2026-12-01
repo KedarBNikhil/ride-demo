@@ -199,6 +199,24 @@ Deno.serve(async (request) => {
       return response(await computeSuggestionRouteDistances(origin, candidates));
     }
 
+    if (action === 'nearby_places') {
+      const center = coordinate(body?.coordinate);
+      if (!center) return fail('Valid location is required');
+      const languageCode = body?.languageCode === 'te' ? 'te' : 'en';
+      const payload = await placeCall('nearby_places', () => googleJson('https://places.googleapis.com/v1/places:searchNearby', {
+        method: 'POST', headers: { 'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.location' },
+        body: JSON.stringify({ locationRestriction: { circle: { center, radius: 150 } }, maxResultCount: 10, rankPreference: 'DISTANCE', languageCode }),
+      }));
+      const places = Array.isArray(payload.places) ? payload.places : [];
+      return response(places.flatMap((item) => {
+        const place = item as Record<string, unknown>;
+        const point = coordinate(place.location);
+        const name = (place.displayName as Record<string, unknown> | undefined)?.text;
+        if (!point || typeof name !== 'string' || typeof place.id !== 'string') return [];
+        return [{ id: place.id, name, address: typeof place.formattedAddress === 'string' ? place.formattedAddress : name, coordinate: point }];
+      }));
+    }
+
     if (action === 'place_details') {
       const placeId = String(body?.placeId ?? '');
       if (!/^[-_A-Za-z0-9]+$/.test(placeId)) return fail('Invalid place');

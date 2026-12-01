@@ -2,6 +2,7 @@ import { supabase } from '../lib/supabase';
 import type { Coordinate } from '../screens/CustomerScreens';
 
 export type PlaceSuggestion = { placeId: string; text: string };
+export type NearbyPlace = { id: string; name: string; address: string; coordinate: Coordinate };
 export type RouteDistanceCandidate = { id: string; placeId?: string; coordinate?: Coordinate };
 
 type MapsResponse<T> = { data?: T; error?: string };
@@ -27,6 +28,9 @@ async function invoke<T>(body: Record<string, unknown>): Promise<T> {
 }
 
 export const googleMapsService = {
+  nearbyPlaces(coordinate: Coordinate, languageCode?: string) {
+    return invoke<NearbyPlace[]>({ action: 'nearby_places', coordinate, languageCode });
+  },
   autocomplete(input: string, sessionToken: string, languageCode?: string) {
     return invoke<PlaceSuggestion[]>({ action: 'autocomplete', input, sessionToken, languageCode });
   },

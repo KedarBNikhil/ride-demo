@@ -13,7 +13,7 @@ const output = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
 const sandbox = { exports: {}, module: { exports: {} } };
 sandbox.exports = sandbox.module.exports;
 vm.runInNewContext(output, sandbox, { filename: file });
-const { hasCompleteCustomerBookingRoute, missingCustomerBookingLocation, toCustomerBookingConfirmationSnapshot, toReusableCustomerBookingDraft } = sandbox.module.exports;
+const { withNearbyBookingPoint, hasCompleteCustomerBookingRoute, missingCustomerBookingLocation, toCustomerBookingConfirmationSnapshot, toReusableCustomerBookingDraft } = sandbox.module.exports;
 
 const route = {
   id: 'ride-123',
@@ -66,4 +66,18 @@ test('every Customer retry entry point uses the shared draft and confirmation gu
   assert.match(navigator, /onNext=\{\(bookingRide\)[\s\S]*missingCustomerBookingLocation\(bookingRide\)[\s\S]*navigate\('BookingConfirm', \{ bookingRide \}\)/);
   assert.match(navigator, /route\.params[\s\S]*bookingRide[\s\S]*onBook=\{async \(confirmedRide, rideId\)[\s\S]*setCustomerRide\(customerRideRef\.current\)/);
   assert.match(confirmation, /missingCustomerBookingLocation\(ride\)[\s\S]*onInvalidRoute\(missingLocation\)/);
+});
+
+
+test('choosing either nearby point clears the old route and preserves the other endpoint', () => {
+  const point = { latitude: 15.4696428, longitude: 78.4705926 };
+  for (const target of ['pickup', 'drop']) {
+    const updated = withNearbyBookingPoint(route, target, 'Station north side', point);
+    assert.equal(updated[target], 'Station north side');
+    assert.equal(updated[`${target}Coordinate`], point);
+    assert.equal(updated.routeQuote, undefined);
+    const other = target === 'pickup' ? 'drop' : 'pickup';
+    assert.equal(updated[other], route[other]);
+    assert.equal(updated[`${other}Coordinate`], route[`${other}Coordinate`]);
+  }
 });
