@@ -344,6 +344,10 @@
   },
   "captain": {
     "trainingVideos": "Training videos",
+    "trainingGoOnline": "Go online and accept a ride",
+    "trainingShowControls": "Show or hide video controls",
+    "trainingFullScreen": "Full screen",
+    "trainingExitFullScreen": "Exit full screen",
     "trainingOnboarding": "Onboarding",
     "trainingPlay": "Play",
     "trainingPause": "Pause",

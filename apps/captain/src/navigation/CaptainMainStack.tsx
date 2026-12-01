@@ -23,6 +23,7 @@ import { incomingRideAlertService } from '../services/incomingRideAlert';
 import { subscribeToDirectCaptainOfferResponses } from '../services/directCaptainRideOffers';
 import { SettingsScreen } from '../screens/SettingsScreen';
 import { TrainingVideosScreen, OnboardingTrainingScreen } from '../screens/captain/TrainingVideosScreen';
+import { GoOnlineTrainingScreen } from '../screens/captain/GoOnlineTrainingScreen';
 import { AboutScreen } from '../screens/AboutScreen';
 import { useDialog } from '../components/ThemedDialog';
 import { useTranslation } from 'react-i18next';
@@ -224,7 +225,8 @@ export function CaptainMainStack({ online, onToggle, onLanguageChange, onTripCom
     <Stack.Screen name="CaptainRideChat">{({ navigation, route }) => { const { rideId, customerName } = route.params as { rideId: string; customerName: string }; return <CaptainRideChat rideId={rideId} customerName={customerName} onBack={() => navigation.goBack()} />; }}</Stack.Screen>
     <Stack.Screen name="EndRide" options={{ gestureEnabled: false }}>{({ navigation, route }) => { const params = route.params as { rideId: string }; return <EndRideScreen rideId={params.rideId} onConfirmed={() => navigation.replace('RateCustomer', { rideId: params.rideId })} onIssueDone={() => { onTripComplete(); navigation.reset({ index: 0, routes: [{ name: 'CaptainHome' }] }); }} />; }}</Stack.Screen>
     <Stack.Screen name="RateCustomer" options={{ gestureEnabled: false }}>{({ navigation, route }) => <RateCustomerScreen rideId={(route.params as { rideId: string }).rideId} onDone={() => { onTripComplete(); navigation.reset({ index: 0, routes: [{ name: 'CaptainHome' }] }); }} />}</Stack.Screen>
-    <Stack.Screen name="TrainingVideos">{({ navigation }) => <TrainingVideosScreen onBack={() => navigation.goBack()} onOpen={() => navigation.navigate('OnboardingTraining')} />}</Stack.Screen>
+    <Stack.Screen name="TrainingVideos">{({ navigation }) => <TrainingVideosScreen onBack={() => navigation.goBack()} onOpen={() => navigation.navigate('OnboardingTraining')} onOpenGoOnline={() => navigation.navigate('GoOnlineTraining')} />}</Stack.Screen>
+    <Stack.Screen name="GoOnlineTraining">{({ navigation }) => <GoOnlineTrainingScreen onBack={() => navigation.goBack()} />}</Stack.Screen>
     <Stack.Screen name="OnboardingTraining">{({ navigation }) => <OnboardingTrainingScreen onBack={() => navigation.goBack()} />}</Stack.Screen>
     <Stack.Screen name="Settings">{({ navigation }) => <SettingsScreen profile ratingRole="captain" onBack={() => navigation.goBack()} onLanguageChange={(language) => { void onLanguageChange(language).then(() => navigation.goBack()); }} onAbout={() => navigation.navigate('About')} onDocuments={() => navigation.navigate('YourDocuments')} onPayoutDetails={() => navigation.navigate('EditPayoutDetails')} onHelp={() => navigation.navigate('CaptainIssueHistory')} onTrainingVideos={() => navigation.navigate('TrainingVideos')} onAccountDeleted={onAccountDeleted} onLoggedOut={onLoggedOut} />}</Stack.Screen>
     <Stack.Screen name="YourDocuments">{({ navigation }) => <YourDocumentsScreen onBack={() => navigation.goBack()} />}</Stack.Screen>

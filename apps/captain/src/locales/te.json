@@ -344,6 +344,10 @@
   },
   "captain": {
     "trainingVideos": "శిక్షణ వీడియోలు",
+    "trainingGoOnline": "ఆన్‌లైన్‌లో రైడ్ అంగీకరించడం",
+    "trainingShowControls": "వీడియో నియంత్రణలను చూపించండి లేదా దాచండి",
+    "trainingFullScreen": "పూర్తి తెర",
+    "trainingExitFullScreen": "పూర్తి తెర నుంచి బయటకు",
     "trainingOnboarding": "నమోదు ప్రక్రియ",
     "trainingPlay": "ప్లే చేయండి",
     "trainingPause": "పాజ్",
