@@ -148,7 +148,8 @@
     "toggleSheet": "Show or hide nearby places",
     "locationServicesTitle": "Turn on location services",
     "locationServicesMessage": "Enable device location to show your current position on the map.",
-    "openSettings": "Open settings"
+    "openSettings": "Open settings",
+    "serviceAreaUnavailable": "Sawaari isn't available and is coming soon to this area"
   },
   "location": {
     "pickupTitle": "Set pickup location",
@@ -380,7 +381,9 @@
     "ratingSessionRequired": "Your session needs to be refreshed before submitting a rating.",
     "ratingSaveFailed": "We could not save your rating. Please try again.",
     "submitRating": "Submit",
-    "skipRating": "Skip for now"
+    "skipRating": "Skip for now",
+    "dropOutsideServiceArea": "Drop point is beyond service area, please select a closer or different drop point",
+    "serviceAreaCheckFailed": "Unable to check the service area. Please try again."
   },
   "operator": {
     "title": "Settlement review",

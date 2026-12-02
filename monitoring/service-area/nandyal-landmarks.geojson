@@ -1,0 +1,132 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Proposed Nandyal service area",
+        "status": "not deployed",
+        "note": "Straight segments in supplied order"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              78.4676543,
+              15.4412707
+            ],
+            [
+              78.5146156,
+              15.4429616
+            ],
+            [
+              78.522434,
+              15.475548
+            ],
+            [
+              78.5097227,
+              15.5044926
+            ],
+            [
+              78.459594,
+              15.50891
+            ],
+            [
+              78.4189913,
+              15.4922086
+            ],
+            [
+              78.4676543,
+              15.4412707
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "order": 1,
+        "name": "Yatham Jayachandra Reddy Gardens"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          78.4676543,
+          15.4412707
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "order": 2,
+        "name": "SVR Engineering College"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          78.5146156,
+          15.4429616
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "order": 3,
+        "name": "Siva Gardens"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          78.522434,
+          15.475548
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "order": 4,
+        "name": "The Nandyal Junior College"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          78.5097227,
+          15.5044926
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "order": 5,
+        "name": "Dropped pin"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          78.459594,
+          15.50891
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "order": 6,
+        "name": "Santhiram Medical College"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          78.4189913,
+          15.4922086
+        ]
+      }
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+import { isInsideServiceArea } from '../../services/serviceArea';
 import * as Location from 'expo-location';
 import MapView from 'react-native-maps';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -24,6 +25,9 @@ const analyticsStyles = StyleSheet.create({ metricTile: { alignSelf: 'flex-start
 function AnalyticsRow({ Icon, label, value, last }: { Icon: LucideIcon; label: string; value: string; last?: boolean }) { return <View style={[analyticsStyles.analyticsRow, last && analyticsStyles.lastRow]}><Icon color={colors.primaryDark} size={19} /><Text style={analyticsStyles.analyticsLabel}>{label}</Text><Text style={analyticsStyles.analyticsValue}>{value}</Text></View>; }
 export function CaptainDashboardScreen({ online, timeoutNotice, onToggle, onSettings, onBookings, onEarnings, onRequest, request, onAccept, onReject, requestCycle, onResumeRide }: { online: boolean; timeoutNotice?: string | null; onToggle: () => void; onSettings: () => void; onBookings?: () => void; onEarnings?: () => void; onRequest: (request: CaptainRideRequest | null) => void; request: CaptainRideRequest | null; onAccept: () => Promise<void>; onReject: () => void; requestCycle: number; onResumeRide?: (ride: CaptainActiveRide) => void }) {
   const { t, i18n } = useTranslation(); const { bottomInset, tabBarHeight } = useBottomTabBarMetrics(); const mapRef = useRef<MapView>(null); const [location, setLocation] = useState<LiveCoordinate | null>(null); const [locationUnavailable, setLocationUnavailable] = useState(false); const [availabilitySaving, setAvailabilitySaving] = useState(false); const [availabilityError, setAvailabilityError] = useState(false); const [today, setToday] = useState({ earnings: 0, trips: 0, bonuses: 0 }); const [todayAnalytics, setTodayAnalytics] = useState<Awaited<ReturnType<typeof captainEarningsService.getDailyAnalytics>>>(null); const [expandedMetric, setExpandedMetric] = useState<'earnings' | 'trips' | null>(null);
+  const [outsideServiceArea, setOutsideServiceArea] = useState(false);
+  const outsideTransition = useRef(false);
+  const availabilitySequence = useRef(0);
   const [walletOpen, setWalletOpen] = useState(false);
   const [wallet, setWallet] = useState<Array<{ id: string; ride_id: string; amount_paise: number; status: string; created_at: string; review_note: string | null; kind: 'bonus' | 'free_ride' }>>([]);
   const [walletError, setWalletError] = useState('');
@@ -53,7 +57,18 @@ export function CaptainDashboardScreen({ online, timeoutNotice, onToggle, onSett
     const coordinate = { latitude: position.coords.latitude, longitude: position.coords.longitude };
     setLocation(coordinate);
     setLocationUnavailable(false);
-    void rideDispatchService.setCaptainAvailability(true, coordinate).catch(() => setAvailabilityError(true));
+    const sequence = ++availabilitySequence.current;
+    void isInsideServiceArea(coordinate).then(async (inside) => {
+      if (sequence !== availabilitySequence.current) return;
+      if (!inside) {
+        setOutsideServiceArea(true);
+        await rideDispatchService.setCaptainAvailability(false, coordinate);
+        if (!outsideTransition.current) { outsideTransition.current = true; onToggle(); }
+      } else {
+        setOutsideServiceArea(false);
+        await rideDispatchService.setCaptainAvailability(true, coordinate);
+      }
+    }).catch(() => setAvailabilityError(true));
     return coordinate;
   };
   useEffect(() => {
@@ -76,7 +91,7 @@ export function CaptainDashboardScreen({ online, timeoutNotice, onToggle, onSett
       } catch { if (active) setLocationUnavailable(true); }
     };
     void start();
-    return () => { active = false; subscription?.remove(); };
+    return () => { active = false; availabilitySequence.current += 1; subscription?.remove(); };
   }, [online]);
   useEffect(() => { void registerPushNotifications('captain').catch(() => undefined); }, []);
   const initialCameraSet = useRef(false);
@@ -100,6 +115,7 @@ export function CaptainDashboardScreen({ online, timeoutNotice, onToggle, onSett
     if (availabilitySaving) return;
     setAvailabilitySaving(true);
     setAvailabilityError(false);
+    setOutsideServiceArea(false);
     try {
       if (online) {
         await rideDispatchService.setCaptainAvailability(false);
@@ -111,7 +127,10 @@ export function CaptainDashboardScreen({ online, timeoutNotice, onToggle, onSett
         const initial = cached ?? await requestFreshLocation();
         const coordinate = { latitude: initial.coords.latitude, longitude: initial.coords.longitude };
         setLocation(coordinate);
+        if (!(await isInsideServiceArea(coordinate))) { setOutsideServiceArea(true); return; }
+        outsideTransition.current = false;
         await rideDispatchService.setCaptainAvailability(true, coordinate);
+        if (!(await rideDispatchService.getCaptainAvailability())) { setOutsideServiceArea(true); return; }
       }
       onToggle();
     } catch {
@@ -131,6 +150,7 @@ export function CaptainDashboardScreen({ online, timeoutNotice, onToggle, onSett
     </View>
     {!!timeoutNotice && <View style={[styles.locationNotice, shadows.card]}><Text style={styles.locationText}>{timeoutNotice}</Text></View>}
     <Pressable accessibilityRole="button" accessibilityLabel={t('home.recenter')} disabled={!location} onPress={() => { selectionHaptic(); recenterOnLocation(); }} style={[styles.recenterButton, shadows.card, !location && { opacity: 0.5 }]}><Crosshair color={colors.primary} size={25} /></Pressable>
+    {outsideServiceArea && <View style={[styles.locationNotice, shadows.card]} accessibilityRole="alert"><Text style={styles.locationText}>{t('captain.serviceAreaUnavailable')}</Text></View>}
     {locationUnavailable && <View style={[styles.locationNotice, shadows.card]}><Text style={styles.locationText}>{t('home.locationUnavailable')}</Text></View>}
     {request ? <IncomingRideRequestSheet request={request} onAccept={onAccept} onReject={onReject} bottomOffset={tabBarHeight} /> : <DraggableMapSheet bottom={tabBarHeight} collapsedHeight={238} expandOnChange={expandedMetric} style={shadows.card} contentContainerStyle={[styles.sheetContent, { paddingBottom: 20 + bottomInset }]}>
         <Pressable accessibilityRole="switch" accessibilityState={{ checked: online, disabled: availabilitySaving }} disabled={availabilitySaving} onPress={() => { selectionHaptic(); void toggleAvailability(); }} style={[styles.toggle, online ? styles.toggleOnline : styles.toggleOffline, availabilitySaving && styles.toggleDisabled]}><View style={[styles.knob, online && styles.knobOnline]} /><Text style={styles.toggleText}>{t(availabilitySaving ? 'captain.updatingAvailability' : online ? 'captain.goOffline' : 'captain.goOnline')}</Text></Pressable>

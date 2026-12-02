@@ -1,3 +1,4 @@
+import { isInsideServiceArea } from '../services/serviceArea';
 import { useCustomerText } from '../utils/customerText';
 import * as Location from 'expo-location';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -6,6 +7,7 @@ import {
   Animated,
   BackHandler,
   Easing,
+  FlatList,
   Image,
   Keyboard,
   LayoutAnimation,
@@ -348,7 +350,6 @@ export function CustomerHomeScreen({
   onStartBooking,
   onPickupHere,
   onBookings,
-  hasActiveRide,
   onProfile,
   onBack,
   onSaveDestination,
@@ -362,7 +363,6 @@ export function CustomerHomeScreen({
   onStartBooking: (pickup: string, coordinate: Coordinate) => void;
   onPickupHere: (pickup: string, coordinate: Coordinate) => void;
   onBookings: () => void;
-  hasActiveRide: boolean;
   onProfile: () => void;
   onBack: () => void;
   onSaveDestination: (address: string, coordinate: Coordinate) => void;
@@ -383,6 +383,8 @@ export function CustomerHomeScreen({
   const sheetCanDrag = useSharedValue(true);
   const [sheetExpanded, setSheetExpanded] = useState(false);
   const [userLocation, setUserLocation] = useState<Coordinate | null>(null);
+  const [homeArea, setHomeArea] = useState<boolean | null>(null);
+  useEffect(() => { let active = true; setHomeArea(null); if (userLocation) void isInsideServiceArea(userLocation).then(v => { if (active) setHomeArea(v); }).catch(() => { if (active) setHomeArea(null); }); return () => { active = false; }; }, [userLocation?.latitude, userLocation?.longitude]);
   const [cachedAddress, setCachedAddress] = useState('');
   const [locationUnavailable, setLocationUnavailable] = useState(false);
   const [mapReady, setMapReady] = useState(false);
@@ -523,9 +525,6 @@ export function CustomerHomeScreen({
   const handlePickLocation = (target: LocationTarget) => { onPickLocation(target); };
 
   const startBooking = async () => {
-    // An active ride remains available through Bookings; never start a second
-    // selection flow while its cancellation/dispatch state is still open.
-    if (hasActiveRide) { onBookings(); return; }
     handlePickLocation('pickup');
   };
   const centerOnLocation = async () => {
@@ -539,7 +538,6 @@ export function CustomerHomeScreen({
     } catch { setLocationUnavailable(true); }
   };
   const pickupHere = async (coordinate: Coordinate) => {
-    if (hasActiveRide) { onBookings(); return; }
     onPickupHere(await reverseGeocodeAddress(coordinate, t('location.gpsDefault')), coordinate);
   };
   return (
@@ -547,6 +545,7 @@ export function CustomerHomeScreen({
       <LiveLocationMap mapRef={mapRef} location={userLocation} onMapReady={() => setMapReady(true)} pickupHereLabel={t('home.pickupHere')} onPickupHere={userLocation ? pickupHere : undefined} locationResetToken={pickupMarkerReset} />
 
       {!mapReady && <View style={styles.mapFallback}><Text style={styles.mapFallbackText}>{t('home.mapLoading')}</Text></View>}
+      {homeArea === false && <View style={styles.locationNotice} accessibilityRole="alert"><Text style={styles.locationNoticeText}>{t('home.serviceAreaUnavailable')}</Text></View>}
       {locationUnavailable && <View style={styles.locationNotice}><Text style={styles.locationNoticeText}>{t('home.locationUnavailable')}</Text></View>}
 
       <Reanimated.View style={[styles.homeSheet, { bottom: tabBarHeight, height: sheetHeight }, sheetAnimatedStyle, shadows.card, styles.homeSheetLayer]}>
@@ -690,7 +689,19 @@ export function LocationPickerScreen({
   const pickupInput = useRef<TextInput>(null);
   const dropInput = useRef<TextInput>(null);
   const query = drafts[target];
-  const ready = resolution.pickup === 'located' && resolution.drop === 'located';
+  const pickerKey = `${ride.pickupCoordinate?.latitude},${ride.pickupCoordinate?.longitude}|${ride.dropCoordinate?.latitude},${ride.dropCoordinate?.longitude}`;
+  const [pickerArea, setPickerArea] = useState<{ key: string; pickup: boolean | null; drop: boolean | null } | null>(null);
+  const [pickerAreaError, setPickerAreaError] = useState(false);
+  useEffect(() => {
+    let active = true; setPickerArea(null); setPickerAreaError(false);
+    void Promise.all([ride.pickupCoordinate ? isInsideServiceArea(ride.pickupCoordinate) : Promise.resolve(null), ride.dropCoordinate ? isInsideServiceArea(ride.dropCoordinate) : Promise.resolve(null)])
+      .then(([pickup, drop]) => { if (active) setPickerArea({ key: pickerKey, pickup, drop }); })
+      .catch(() => { if (active) setPickerAreaError(true); });
+    return () => { active = false; };
+  }, [pickerKey]);
+  const matchingArea = pickerArea?.key === pickerKey ? pickerArea : null;
+  const pickerAreaMessage = pickerAreaError ? t('rides.serviceAreaCheckFailed') : matchingArea?.drop === false ? t('rides.dropOutsideServiceArea') : matchingArea?.pickup === false ? t('home.serviceAreaUnavailable') : null;
+  const ready = resolution.pickup === 'located' && resolution.drop === 'located' && matchingArea?.pickup === true && matchingArea?.drop === true;
   // A resolved field already represents the customer's selection. Keep its
   // address visible, but do not treat that programmatic value as new input and
   // show the same (or another) autocomplete row beneath it.
@@ -936,6 +947,7 @@ export function LocationPickerScreen({
           <Pressable onPress={() => setPinMode(true)} accessibilityRole="button" style={styles.locationQuickAction}><Text style={styles.locationQuickActionText} numberOfLines={1}>{t('location.dropPin')}</Text></Pressable>
         </View>
         {resolution[target] === 'failed' && <Text style={[styles.locationResolution, styles.locationResolutionFailed]}>{t('location.addressNotLocated')}</Text>}
+        {pickerAreaMessage && <Text accessibilityRole="alert" style={[styles.locationResolution, styles.locationResolutionFailed]}>{pickerAreaMessage}</Text>}
         <PrimaryButton label={t('location.showRideOptions')} onPress={onContinue} disabled={!ready} />
       </>
     </ScreenShell>
@@ -1119,6 +1131,17 @@ export function RideTypeScreen({
   const [routeLoading, setRouteLoading] = useState(!hasUsableRouteQuote(ride.routeQuote));
   const [routeError, setRouteError] = useState<string | null>(null);
   const missingLocation = missingCustomerBookingLocation(ride);
+  const areaKey = `${pickupCoordinate.latitude},${pickupCoordinate.longitude}|${dropCoordinate.latitude},${dropCoordinate.longitude}`;
+  const [areaResult, setAreaResult] = useState<{ key: string; pickup: boolean; drop: boolean } | null>(null);
+  const [areaCheckFailed, setAreaCheckFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    setAreaResult(null); setAreaCheckFailed(false);
+    if (!missingLocation) void Promise.all([isInsideServiceArea(pickupCoordinate), isInsideServiceArea(dropCoordinate)]).then(([pickup, drop]) => { if (active) setAreaResult({ key: areaKey, pickup, drop }); }).catch(() => { if (active) setAreaCheckFailed(true); });
+    return () => { active = false; };
+  }, [areaKey, missingLocation]);
+  const validArea = areaResult?.key === areaKey && areaResult.pickup && areaResult.drop;
+  const areaMessage = areaCheckFailed ? t('rides.serviceAreaCheckFailed') : areaResult?.key === areaKey && !areaResult.pickup ? t('home.serviceAreaUnavailable') : areaResult?.key === areaKey && !areaResult.drop ? t('rides.dropOutsideServiceArea') : null;
   const encodedPolyline = typeof routeQuote?.encodedPolyline === 'string' ? routeQuote.encodedPolyline : '';
   const routeCoordinates = decodeGooglePolyline(encodedPolyline);
   const hasValidRouteQuote = hasUsableRouteQuote(routeQuote);
@@ -1158,6 +1181,7 @@ export function RideTypeScreen({
   }, [missingLocation, onInvalidRoute]);
   useEffect(() => {
     let active = true;
+    if (!validArea) { setRouteQuote(undefined); setRouteLoading(false); return; }
     if (hasUsableRouteQuote(ride.routeQuote)) { setRouteQuote(ride.routeQuote); setRouteError(null); setRouteLoading(false); return; }
     setRouteQuote(undefined);
     setRouteLoading(true);
@@ -1167,7 +1191,7 @@ export function RideTypeScreen({
       .catch((error) => { if (__DEV__) console.log('[route-preview] failed', error); if (active) { setRouteQuote(undefined); setRouteError(error instanceof Error ? error.message : 'Road route is unavailable'); } })
       .finally(() => { if (active) setRouteLoading(false); });
     return () => { active = false; };
-  }, [ride.routeQuote, pickupCoordinate.latitude, pickupCoordinate.longitude, dropCoordinate.latitude, dropCoordinate.longitude, onRouteQuote]);
+  }, [ride.routeQuote, pickupCoordinate.latitude, pickupCoordinate.longitude, dropCoordinate.latitude, dropCoordinate.longitude, onRouteQuote, validArea]);
 
   useEffect(() => {
     if (routeCoordinates.length < 2) return;
@@ -1178,7 +1202,7 @@ export function RideTypeScreen({
     if (!unavailableMessage) return;
     const timer = setTimeout(onUnavailableMessageHidden, 5_000);
     return () => clearTimeout(timer);
-  }, [onUnavailableMessageHidden, unavailableMessage]);
+  }, [unavailableMessage]);
   const options: Array<{ kind: RideKind; fareDisplay: CustomerFareDisplay; eta: number }> = [
     { kind: 'bike', fareDisplay: getCustomerFareDisplay({ kind: 'bike', passengerCount: 1, routeQuote, promotion: null }), eta: 3 },
     { kind: 'auto', fareDisplay: getCustomerFareDisplay({ kind: 'auto', passengerCount: ride.passengerCount, routeQuote, promotion: null }), eta: 5 },
@@ -1231,6 +1255,7 @@ export function RideTypeScreen({
       </ScrollView>
     </View>}
     <View style={styles.rideOptionsBottom}>
+      {areaMessage && <View style={[styles.searchUnavailableBanner, shadows.soft]} accessibilityRole="alert"><Text style={styles.searchUnavailableBannerText}>{areaMessage}</Text></View>}
       {unavailableMessage && <View style={[styles.searchUnavailableBanner, shadows.soft]}><Text style={styles.searchUnavailableBannerText}>{unavailableMessage}</Text></View>}
       <Reanimated.View style={[styles.rideOptionsSheet, { bottom: bottomInset + fixedActionsHeight, height: rideSheetHeight }, rideSheetAnimatedStyle, shadows.card]}>
         <GestureDetector gesture={Gesture.Simultaneous(rideSheetPanGesture, rideSheetScrollGesture)}>
@@ -1259,7 +1284,7 @@ export function RideTypeScreen({
           <Text style={styles.rideOptionsExtra}>₹ {ride.paymentPreference === 'upi' ? t('rides.payOnline') : t('rides.cash')}</Text>
           <Text style={styles.rideOptionsExtraChevron}>{paymentPickerOpen ? '⌃' : '⌄'}</Text>
         </Pressable><Pressable accessibilityRole="button" onPress={() => setOffersOpen(true)} style={styles.offersToggle}><Text style={styles.rideOptionsExtra}>% Offers</Text><Text style={styles.rideOptionsExtraChevron}>›</Text></Pressable></View>
-        <PrimaryButton label={t('rides.bookSelected', { ride: t(`rides.${selected}`) })} onPress={() => onNext(toCustomerBookingConfirmationSnapshot({ ...ride, kind: selected }, routeQuote))} disabled={!hasValidRouteQuote || routeLoading} />
+        <PrimaryButton label={t('rides.bookSelected', { ride: t(`rides.${selected}`) })} onPress={() => onNext(toCustomerBookingConfirmationSnapshot({ ...ride, kind: selected }, routeQuote))} disabled={!validArea || !hasValidRouteQuote || routeLoading} />
       </View>
     </View>
     {paymentPickerOpen && <PaymentSheet selected={ride.paymentPreference} onClose={() => setPaymentPickerOpen(false)} onSelect={(preference) => { onPaymentPreferenceChange(preference); setPaymentPickerOpen(false); }} />}
@@ -1477,7 +1502,7 @@ function SummaryRow({
 
 /* ─────────────────────────── SEARCHING ─────────────────────────── */
 
-export function SearchingScreen({ rideId, rideKind, pickupCoordinate, nearbyCaptains, onFound, onBack, onUnavailable, onCancel, onHome, onBookings, onProfile }: { rideId?: string; rideKind: RideKind; pickupCoordinate?: Coordinate; nearbyCaptains?: NearbyCaptainLocation[]; onFound: () => void; onBack: () => void; onUnavailable?: () => void; onCancel: () => void; onHome: () => void; onBookings: () => void; onProfile: () => void }) {
+export function SearchingScreen({ rideId, rideKind, pickupCoordinate, nearbyCaptains, onFound, onBack, onUnavailable, onCancel, onHome, onBookings, onProfile }: { rideId?: string; rideKind: RideKind; pickupCoordinate?: Coordinate; nearbyCaptains?: NearbyCaptainLocation[]; onFound: () => void; onBack: () => void; onUnavailable?: (ride: DispatchRide) => void; onCancel: () => void; onHome: () => void; onBookings: () => void; onProfile: () => void }) {
   const { t } = useTranslation();
   const dialog = useDialog();
   const { tabBarHeight } = useBottomTabBarMetrics();
@@ -1501,11 +1526,11 @@ export function SearchingScreen({ rideId, rideKind, pickupCoordinate, nearbyCapt
     setIsSearching(false);
     onFound();
   }, [onFound]);
-  const finishUnavailable = useCallback(() => {
+  const finishUnavailable = useCallback((ride: DispatchRide) => {
     if (searchFinished.current) return;
     searchFinished.current = true;
     setIsSearching(false);
-    onUnavailable?.();
+    onUnavailable?.(ride);
   }, [onUnavailable]);
 
   useEffect(() => { setIsSearching(true); }, [rideId]);
@@ -1519,7 +1544,7 @@ export function SearchingScreen({ rideId, rideKind, pickupCoordinate, nearbyCapt
     }
     return rideDispatchService.subscribeToRide(rideId, (ride) => {
       if (ride.status === 'accepted' || ride.status === 'arrived' || ride.status === 'in_progress' || ride.status === 'completed') finishFound();
-      if (ride.status === 'cancelled') finishUnavailable();
+      if (ride.status === 'cancelled') finishUnavailable(ride);
     });
   }, [finishFound, finishUnavailable, isSearching, rideId]);
 
@@ -1892,8 +1917,10 @@ export function CustomerBookingsScreen({ ride, onHome, onProfile, onCancelled, o
     if (!rideDispatchService.isEnabled) return;
     return rideDispatchService.subscribeToCustomerRideHistory((rides) => { customerRideHistorySnapshot = rides; setHistory(rides); setLoaded(true); }, () => setLoaded(true));
   }, []);
-  const localHistory = ride.id ? [{ id: ride.id, status: 'searching' as RideStatus, ride_type: ride.kind, pickup_address: ride.pickup, drop_address: ride.drop, pickup_latitude: ride.pickupCoordinate?.latitude ?? null, pickup_longitude: ride.pickupCoordinate?.longitude ?? null, drop_latitude: ride.dropCoordinate?.latitude ?? null, drop_longitude: ride.dropCoordinate?.longitude ?? null }] as DispatchRide[] : [];
-  const rides = useMemo(() => filterAndSortRideHistory(rideDispatchService.isEnabled ? history : localHistory, filter), [filter, history, localHistory]);
+  const rides = useMemo(() => {
+    const localHistory = ride.id ? [{ id: ride.id, status: 'searching' as RideStatus, ride_type: ride.kind, pickup_address: ride.pickup, drop_address: ride.drop, pickup_latitude: ride.pickupCoordinate?.latitude ?? null, pickup_longitude: ride.pickupCoordinate?.longitude ?? null, drop_latitude: ride.dropCoordinate?.latitude ?? null, drop_longitude: ride.dropCoordinate?.longitude ?? null }] as DispatchRide[] : [];
+    return filterAndSortRideHistory(rideDispatchService.isEnabled ? history : localHistory, filter);
+  }, [filter, history, ride]);
   const cancel = (rideId: string) => dialog({
     title: t('rides.cancelTitle'),
     message: t('rides.searchingCancelMessage'),
@@ -1905,12 +1932,17 @@ export function CustomerBookingsScreen({ ride, onHome, onProfile, onCancelled, o
   const customerRide = (record: DispatchRide): CustomerRide => ({ id: record.id, kind: record.ride_type, passengerCount: record.ride_type === 'auto' ? Number(record.passenger_count ?? 1) : 1, pickup: record.pickup_address, drop: record.drop_address, ...(record.pickup_latitude != null && record.pickup_longitude != null ? { pickupCoordinate: { latitude: Number(record.pickup_latitude), longitude: Number(record.pickup_longitude) } } : {}), ...(record.drop_latitude != null && record.drop_longitude != null ? { dropCoordinate: { latitude: Number(record.drop_latitude), longitude: Number(record.drop_longitude) } } : {}) });
   const openDetails = (record: DispatchRide) => { setDetailsRide(record); setDetailsCaptain(record.captain_id ? undefined : null); if (record.captain_id && rideDispatchService.isEnabled) void rideDispatchService.getAssignedCaptain(record.id).then(setDetailsCaptain).catch(() => setDetailsCaptain(null)); };
   return <SafeAreaView style={styles.bookingsSafe} edges={['top', 'left', 'right']}>
-    <ScrollView contentContainerStyle={[styles.bookingsContent, { paddingBottom: tabBarHeight + 24 }]} showsVerticalScrollIndicator={false}>
-      <Text style={historyTypography.title}>{t('profile.history')}</Text>
-      <RideHistoryFilterControl value={filter} onChange={setFilter} language={i18n.language} />
-      {!loaded && <Text style={historyTypography.empty}>{t('login.pleaseWait')}</Text>}
-      {loaded && !rides.length && <Text style={historyTypography.empty}>{filter.period === 'all' && filter.status === 'all' ? t('home.bookingsMessage') : t('history.empty')}</Text>}
-      {rides.map((record) => {
+    <FlatList
+      data={rides}
+      keyExtractor={(record) => record.id}
+      initialNumToRender={4}
+      maxToRenderPerBatch={4}
+      contentContainerStyle={[styles.bookingsContent, { gap: 0, paddingBottom: tabBarHeight + 24 }]}
+      showsVerticalScrollIndicator={false}
+      ListHeaderComponent={<View style={{ gap: 16, marginBottom: 16 }}><Text style={historyTypography.title}>{t('profile.history')}</Text><RideHistoryFilterControl value={filter} onChange={setFilter} language={i18n.language} /></View>}
+      ListEmptyComponent={<Text style={historyTypography.empty}>{!loaded ? t('login.pleaseWait') : filter.period === 'all' && filter.status === 'all' ? t('home.bookingsMessage') : t('history.empty')}</Text>}
+      ItemSeparatorComponent={() => <View style={{ height: 16 }} />}
+      renderItem={({ item: record }) => {
         const canCancel = record.status === 'searching' || record.status === 'accepted';
         const actionLabel = record.status === 'cancelled' || record.status === 'completed' ? t('rides.bookThisRoute') : t('rides.viewRideStatus');
         const isCancelling = cancellingRideId === record.id;
@@ -1923,8 +1955,8 @@ export function CustomerBookingsScreen({ ride, onHome, onProfile, onCancelled, o
           <View style={styles.bookingCardActions}><Pressable onPress={() => openDetails(record)} accessibilityRole="button" style={styles.bookingDetailsButton}><Text style={historyTypography.secondaryAction}>{t('rides.rideDetails')}</Text></Pressable><Pressable onPress={() => onOpenRide(customerRide(record), record.status)} accessibilityRole="button" style={styles.bookingRouteButton}><Text style={historyTypography.primaryAction}>{actionLabel}</Text></Pressable></View>
           {canCancel && <PrimaryButton label={isCancelling ? t('login.pleaseWait') : t('rides.cancelRide')} onPress={() => cancel(record.id)} disabled={isCancelling} danger />}
         </View>;
-      })}
-    </ScrollView>
+      }}
+    />
     <CustomerTabBar active="bookings" onHome={onHome} onBookings={() => undefined} onProfile={onProfile} />
     {detailsRide && <BookingDetailsSheet ride={detailsRide} captain={detailsCaptain} onClose={() => setDetailsRide(null)} onOpenSupport={onOpenSupport} onOpenIssue={onOpenIssue} />}
   </SafeAreaView>;

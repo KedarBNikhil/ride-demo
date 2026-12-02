@@ -50,7 +50,8 @@ function notificationsFor(payload: WebhookPayload): RideNotification[] {
       completed: ['Ride completed', 'Please confirm payment and rate your captain.'],
       cancelled: ['Ride cancelled', 'Your ride has been cancelled.'],
     };
-    const message = typeof record.status === 'string' ? messages[record.status] : undefined;
+    const noCaptainTimeout = record.status === 'cancelled' && record.cancellation_reason_detail === 'No captain accepted within two minutes.';
+    const message = noCaptainTimeout ? ['No Sawaari available right now', ''] : typeof record.status === 'string' ? messages[record.status] : undefined;
     if (message) notifications.push({ userId: record.customer_id, variant: 'customer', title: message[0], body: message[1], data: { rideId: record.id, type: `ride_${record.status}` } });
   }
   if (typeof record.captain_id === 'string' && record.status !== oldRecord.status && record.status === 'cancelled') {
