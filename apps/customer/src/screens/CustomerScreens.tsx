@@ -1261,15 +1261,15 @@ export function RideTypeScreen({
       {routeCoordinates.length > 1 && <Polyline coordinates={routeCoordinates} strokeColor={colors.primaryDark} strokeWidth={5} />}
     </MapView>
     <View style={styles.rideOptionsTop}>
-      <Pressable onPress={onBack} accessibilityRole="button" style={[styles.rideOptionsBack, styles.rideOptionsBackFloating, shadows.soft]}><Text style={styles.rideOptionsBackText}>‹</Text></Pressable>
-      <View style={[styles.routeSummary, shadows.soft]}><Pressable onPress={() => onEditLocation('pickup')} accessibilityRole="button" style={styles.routeSummaryPlace}><Text style={styles.routeSummaryDot}>●</Text><Text style={styles.routeSummaryText} numberOfLines={1}>{ride.pickup}</Text></Pressable><Text style={styles.routeSummaryArrow}>→</Text><Pressable onPress={() => onEditLocation('drop')} accessibilityRole="button" style={styles.routeSummaryPlace}><Text style={[styles.routeSummaryDot, styles.routeSummaryDropDot]}>●</Text><Text style={styles.routeSummaryText} numberOfLines={1}>{ride.drop}</Text></Pressable></View>
-    </View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}><Pressable onPress={onBack} accessibilityRole="button" style={[styles.rideOptionsBack, shadows.soft]}><Text style={styles.rideOptionsBackText}>‹</Text></Pressable>
+      <View style={[styles.routeSummary, shadows.soft]}><Pressable onPress={() => onEditLocation('pickup')} accessibilityRole="button" style={styles.routeSummaryPlace}><Text style={styles.routeSummaryDot}>●</Text><Text style={styles.routeSummaryText} numberOfLines={1}>{ride.pickup}</Text></Pressable><Text style={styles.routeSummaryArrow}>→</Text><Pressable onPress={() => onEditLocation('drop')} accessibilityRole="button" style={styles.routeSummaryPlace}><Text style={[styles.routeSummaryDot, styles.routeSummaryDropDot]}>●</Text><Text style={styles.routeSummaryText} numberOfLines={1}>{ride.drop}</Text></Pressable></View></View>
     {(pickupPoints.length > 0 || dropPoints.length > 0) && <View style={styles.nearbyInline}>
       <Text style={styles.nearbyInlineHint}>{t('rides.nearbyInlineHint')}</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.nearbyInlineList}>
         {nearbyChoices.map(({ target, place, index }) => <Pressable key={`${target}-${place.id}`} accessibilityRole="button" onPress={() => chooseNearbyPoint(target, place)} style={[styles.nearbyInlineChoice, target === 'drop' && styles.nearbyDropChoice]}><Text style={styles.nearbyInlineText} numberOfLines={1}>{t(target === 'pickup' ? 'rides.pickup' : 'rides.drop')} {index + 1} · {place.name}</Text></Pressable>)}
       </ScrollView>
     </View>}
+    </View>
     <View style={styles.rideOptionsBottom}>
       {areaMessage && <View style={[styles.searchUnavailableBanner, shadows.soft]} accessibilityRole="alert"><Text style={styles.searchUnavailableBannerText}>{areaMessage}</Text></View>}
       {unavailableMessage && <View style={[styles.searchUnavailableBanner, shadows.soft]}><Text style={styles.searchUnavailableBannerText}>{unavailableMessage}</Text></View>}
@@ -2010,7 +2010,7 @@ export function CustomerTabBar({ active, onHome, onBookings, onProfile }: { acti
 /* ─────────────────────────── STYLES ─────────────────────────── */
 
 const styles = StyleSheet.create({
-  nearbyInline: { position: 'absolute', top: 78, left: 12, right: 12, backgroundColor: 'rgba(255,255,255,0.96)', borderRadius: 12, paddingTop: 7, paddingBottom: 7, elevation: 3 },
+  nearbyInline: { alignSelf: 'stretch', backgroundColor: 'rgba(255,255,255,0.96)', borderRadius: 12, paddingTop: 7, paddingBottom: 7, elevation: 3 },
   nearbyInlineHint: { paddingHorizontal: 10, paddingBottom: 4, color: colors.textSecondary, fontSize: 11 },
   nearbyInlineList: { paddingHorizontal: 8, gap: 6 },
   nearbyInlineChoice: { backgroundColor: '#e5f6eb', borderRadius: 14, paddingHorizontal: 10, paddingVertical: 7, maxWidth: 210 },
@@ -2181,11 +2181,11 @@ const styles = StyleSheet.create({
 
   // Map-led ride selection sheet
   rideOptionsSafe: { flex: 1, backgroundColor: colors.primaryLight },
-  rideOptionsTop: { alignItems: 'center', minHeight: 52, paddingHorizontal: 16, position: 'relative' },
+  rideOptionsTop: { paddingHorizontal: 16, gap: 10 },
   rideOptionsBack: { alignItems: 'center', backgroundColor: colors.surface, borderRadius: radii.pill, height: 46, justifyContent: 'center', width: 46 },
   rideOptionsBackFloating: { left: 16, position: 'absolute', top: 3, zIndex: 1 },
   rideOptionsBackText: { color: colors.textPrimary, fontSize: 34, lineHeight: 36, marginTop: -4 },
-  routeSummary: { alignItems: 'center', alignSelf: 'stretch', backgroundColor: 'rgba(255,255,255,0.96)', borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, flexDirection: 'row', gap: 7, height: 48, marginLeft: 50, marginRight: 6, paddingHorizontal: 12 }, routeSummaryPlace: { alignItems: 'center', flex: 1, flexDirection: 'row', gap: 5, minWidth: 0 }, routeSummaryDropDot: { color: colors.accent },
+  routeSummary: { alignItems: 'center', alignSelf: 'stretch', backgroundColor: 'rgba(255,255,255,0.96)', borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, flexDirection: 'row', gap: 7, minHeight: 48, flex: 1, paddingHorizontal: 12 }, routeSummaryPlace: { alignItems: 'center', flex: 1, flexDirection: 'row', gap: 5, minWidth: 0 }, routeSummaryDropDot: { color: colors.accent },
   routeSummaryDot: { color: colors.success, fontSize: 15 },
   routeSummaryText: { color: colors.textPrimary, flex: 1, fontFamily: fontFamilySemiBold, fontSize: fontSize.xs },
   routeSummaryArrow: { color: colors.accent, fontSize: 16, fontWeight: '800' },

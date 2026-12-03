@@ -1,3 +1,4 @@
+import { indiaCalendarDate } from '../../utils/indiaDate';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -15,7 +16,7 @@ const GAP = 6, DAY_HEIGHT = 54, BUBBLE_WIDTH = 176, BUBBLE_HEIGHT = 118;
 
 export function CaptainEarningsScreen({ onHome, onBookings, onSettings }: { onHome: () => void; onBookings: () => void; onSettings: () => void }) {
   const { t, i18n } = useTranslation(); const { bottomInset, tabBarHeight } = useBottomTabBarMetrics(); const { width } = useWindowDimensions();
-  const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+  const [month, setMonth] = useState(() => { const today = indiaCalendarDate(); return new Date(today.getFullYear(), today.getMonth(), 1); });
   const [overview, setOverview] = useState<CaptainEarningsOverview | null>(null); const [loading, setLoading] = useState(true); const [failed, setFailed] = useState(false); const [selectedDay, setSelectedDay] = useState<DailyEarnings | null>(null);
   const load = useCallback((silent = false) => { if (!silent) setLoading(true); setFailed(false); void captainEarningsService.getMonth(month).then(setOverview).catch(() => setFailed(true)).finally(() => setLoading(false)); }, [month]);
   useFocusEffect(useCallback(() => { load(); const timer = setInterval(() => load(true), 60000); return () => clearInterval(timer); }, [load])); useEffect(() => rideDispatchService.subscribeToCaptainRides(() => load(true)), [load]);

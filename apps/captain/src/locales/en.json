@@ -657,6 +657,8 @@
     "walletBalance": "Wallet balance: {{amount}}",
     "walletEmpty": "No wallet earnings yet.",
     "walletFreeRide": "Company-paid ride amount",
+    "walletAnimationEarnings": "Ride earnings",
+    "walletAnimationAdded": "{{amount}} from your ride added to wallet",
     "collectFromCustomer": "Collect from customer",
     "companyPays": "Sawaari pays",
     "rideEarningTotal": "Ride earning: {{amount}}",

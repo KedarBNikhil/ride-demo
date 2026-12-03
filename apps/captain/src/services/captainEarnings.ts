@@ -1,3 +1,4 @@
+import { indiaCalendarDate } from '../utils/indiaDate';
 import { supabase } from '../lib/supabase';
 
 export type DailyEarnings = { date: Date; earnings: number; tripCount: number; bonuses: number; rideMinutes: number };
@@ -8,7 +9,7 @@ function localDateKey(date: Date) { return `${date.getFullYear()}-${String(date.
 const fare = (value: unknown) => Number(value ?? 0);
 
 export const captainEarningsService = {
-  async getDailyAnalytics(reference = new Date()) {
+  async getDailyAnalytics(reference = indiaCalendarDate()) {
     if (!supabase) throw new Error('SUPABASE_NOT_CONFIGURED');
     const monthStart = `${reference.getFullYear()}-${String(reference.getMonth() + 1).padStart(2, '0')}-01`;
     const { data, error } = await supabase.rpc('captain_daily_analytics', { p_month_start: monthStart });
@@ -16,7 +17,7 @@ export const captainEarningsService = {
     const key = localDateKey(reference);
     return ((data ?? []) as Array<{ day: string; completed_rides: number; total_earnings: number; ride_km: number; pickup_km: number; last_ride_earnings: number | null; last_ride_km: number | null }>).find((row) => row.day === key) ?? null;
   },
-  async getMonth(reference = new Date()): Promise<CaptainEarningsOverview> {
+  async getMonth(reference = indiaCalendarDate()): Promise<CaptainEarningsOverview> {
     const start = startOfMonth(reference);
     const end = nextMonth(reference);
     const daily = Array.from({ length: new Date(end.getTime() - 1).getDate() }, (_, index) => ({ date: new Date(start.getFullYear(), start.getMonth(), index + 1), earnings: 0, tripCount: 0, bonuses: 0, rideMinutes: 0 }));
@@ -57,6 +58,6 @@ export const captainEarningsService = {
     const adjustments = ((data ?? []) as Array<{ dispute_deductions?: unknown }>).reduce((total: number, row) => total + fare(row.dispute_deductions), 0);
     return { daily, rideEarnings, heldEarnings, tips: null, bonuses, adjustments, totalEarnings: rideEarnings - adjustments + bonuses, rideMinutes: Number(activity.ride_minutes), onlineMinutes: Number(activity.online_minutes), onlineStatusStale: Boolean(activity.online_status_stale), tripCount };
   },
-  async getToday(reference = new Date()) { const overview = await this.getMonth(reference); const day = overview.daily.find((item) => localDateKey(item.date) === localDateKey(reference)); return { ...overview, daily: day ? [day] : [], rideEarnings: (day?.earnings ?? 0) - (day?.bonuses ?? 0), bonuses: day?.bonuses ?? 0, totalEarnings: day?.earnings ?? 0, tripCount: day?.tripCount ?? 0 }; },
+  async getToday(reference = indiaCalendarDate()) { const overview = await this.getMonth(reference); const day = overview.daily.find((item) => localDateKey(item.date) === localDateKey(reference)); return { ...overview, daily: day ? [day] : [], rideEarnings: (day?.earnings ?? 0) - (day?.bonuses ?? 0), bonuses: day?.bonuses ?? 0, totalEarnings: day?.earnings ?? 0, tripCount: day?.tripCount ?? 0 }; },
 };
 export function formatDuration(minutes: number | null) { if (minutes == null) return '—'; return `${Math.floor(minutes / 60)}h ${minutes % 60}m`; }

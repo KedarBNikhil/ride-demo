@@ -657,6 +657,8 @@
     "walletBalance": "వాలెట్ బ్యాలెన్స్: {{amount}}",
     "walletEmpty": "ఇంకా వాలెట్ ఆదాయం లేదు.",
     "walletFreeRide": "కంపెనీ చెల్లించే ప్రయాణ మొత్తం",
+    "walletAnimationEarnings": "ప్రయాణ ఆదాయం",
+    "walletAnimationAdded": "మీ ప్రయాణం నుండి {{amount}} వాలెట్‌కు జోడించబడింది",
     "collectFromCustomer": "కస్టమర్ నుండి తీసుకోవాల్సిన మొత్తం",
     "companyPays": "సవారీ చెల్లించే మొత్తం",
     "rideEarningTotal": "ప్రయాణ ఆదాయం: {{amount}}",
