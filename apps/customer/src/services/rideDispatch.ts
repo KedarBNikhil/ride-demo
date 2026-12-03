@@ -167,6 +167,7 @@ export type CustomerPromotionStatus = {
   remaining_free_rides: number;
 };
 export type CustomerCoupon = { code: string; title: string; description: string; discount_type: 'flat' | 'percent'; discount_value: number; maximum_discount: number | null; minimum_fare: number };
+export type TargetedOffer = { assignment_id: string; name: string; discount_type: 'free_ride' | 'percentage'; percentage: number | null; maximum_discount: number | null; minimum_fare: number; maximum_distance_meters: number | null; ends_at: string | null; remaining_uses: number };
 
 export type CaptainRideRequest = {
   offerId: string;
@@ -269,6 +270,7 @@ export const rideDispatchService = {
     pickupCoordinate?: Coordinate;
     dropCoordinate?: Coordinate;
     routeQuote?: { id: string; distanceMeters: number; durationSeconds: number; encodedPolyline: string };
+    offerAssignmentId?: string;
   }) {
     const client = requireClient();
     const { data, error } = await client.functions.invoke('ride-maps', { body: { action: 'create_routed_ride', draft } });
@@ -327,6 +329,11 @@ export const rideDispatchService = {
       ?? null;
   },
 
+  async getTargetedOffers(): Promise<TargetedOffer[]> {
+    const { data, error } = await requireClient().rpc('customer_targeted_offers');
+    if (error) throw error;
+    return (data ?? []) as TargetedOffer[];
+  },
   async getCustomerPromotionStatus(): Promise<CustomerPromotionStatus | null> {
     const { data, error } = await requireClient().rpc('customer_promotion_status').maybeSingle();
     if (error) throw error;

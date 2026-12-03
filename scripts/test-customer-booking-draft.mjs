@@ -57,6 +57,13 @@ test('confirmation keeps the route visible on RideType even if shared ride state
   assert.equal(hasCompleteCustomerBookingRoute(laterSharedState), false);
 });
 
+test('selected offer follows the confirmation snapshot and is cleared for a new booking', () => {
+  const selectedOffer = { assignment_id: 'offer-1', discount_type: 'free_ride' };
+  const snapshot = toCustomerBookingConfirmationSnapshot({ ...route, selectedOffer }, route.routeQuote);
+  assert.equal(snapshot.selectedOffer.assignment_id, 'offer-1');
+  assert.equal(toReusableCustomerBookingDraft(snapshot).selectedOffer, undefined);
+});
+
 test('every Customer retry entry point uses the shared draft and confirmation guard', () => {
   const navigator = fs.readFileSync(path.join(root, 'apps/customer/src/navigation/CustomerAppNavigator.tsx'), 'utf8');
   const confirmation = fs.readFileSync(path.join(root, 'apps/customer/src/screens/CustomerScreens.tsx'), 'utf8');

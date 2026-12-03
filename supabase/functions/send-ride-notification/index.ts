@@ -34,7 +34,7 @@ function notificationsFor(payload: WebhookPayload): RideNotification[] {
     return [{ userId: '', variant: 'customer', title: 'New message', body: 'You have a new message about your ride.', data: { rideId: record.ride_id, senderId: record.sender_id, senderRole: record.sender_role, type: 'ride_message' } }];
   }
   if (payload.table === 'ride_offers' && payload.type === 'INSERT' && record.status === 'offered' && typeof record.captain_id === 'string') {
-    return [{ userId: record.captain_id, variant: 'captain', title: 'New ride request', body: 'A nearby ride is available.', data: { rideId: record.ride_id, offerId: record.id, expiresAt: record.expires_at, type: 'ride_offer' }, channelId: incomingRideChannel, collapseId: `ride-offer-${record.id}` }];
+    return [{ userId: record.captain_id, variant: 'captain', title: 'New ride request', body: 'A nearby ride is available.', data: { rideId: record.ride_id, offerId: record.id, expiresAt: record.expires_at, pickupDistanceMeters: record.pickup_distance_meters, type: 'ride_offer' }, channelId: incomingRideChannel, collapseId: `ride-offer-${record.id}` }];
   }
   if (payload.table === 'ride_offers' && payload.type === 'UPDATE' && typeof record.captain_id === 'string' && typeof record.id === 'string' && oldRecord.status === 'offered' && record.status !== 'offered') {
     return [{ userId: record.captain_id, variant: 'captain', title: '', body: '', data: { offerId: record.id, type: 'ride_offer_closed' }, channelId: incomingRideChannel, collapseId: `ride-offer-${record.id}` }];
@@ -130,7 +130,7 @@ async function withCaptainOfferPresentation(notification: RideNotification) {
   if (notification.data.type !== 'ride_offer' || typeof notification.data.rideId !== 'string') return notification;
   const { data, error } = await supabase
     .from('rides')
-    .select('pickup_address, drop_address, estimated_fare')
+    .select('pickup_address, drop_address, estimated_fare, trip_distance_meters')
     .eq('id', notification.data.rideId)
     .maybeSingle();
   if (error || !data) return notification;
@@ -141,6 +141,8 @@ async function withCaptainOfferPresentation(notification: RideNotification) {
       pickup: String(data.pickup_address ?? '').slice(0, 120),
       drop: String(data.drop_address ?? '').slice(0, 120),
       fare: `₹${Number(data.estimated_fare ?? 0).toFixed(0)}`,
+      ...(notification.data.pickupDistanceMeters != null && Number.isFinite(Number(notification.data.pickupDistanceMeters)) ? { pickupDistance: `${(Number(notification.data.pickupDistanceMeters) / 1000).toFixed(2)} km` } : {}),
+      ...(data.trip_distance_meters != null && Number.isFinite(Number(data.trip_distance_meters)) ? { tripDistance: `${(Number(data.trip_distance_meters) / 1000).toFixed(2)} km` } : {}),
     },
   };
 }
@@ -152,7 +154,9 @@ async function sendDirectCaptainOfferSignal(notification: RideNotification, toke
   const isOffer = notification.data.type === 'ride_offer';
   if (typeof offerId !== 'string' || (isOffer && !(await isStillActionableOffer(offerId)))) return false;
   const raw = JSON.parse(Deno.env.get('FIREBASE_SERVICE_ACCOUNT_JSON')!) as FirebaseServiceAccount;
-  const expiresAt = typeof notification.data.expiresAt === 'string' ? notification.data.expiresAt : '';
+  const rawExpiresAt = typeof notification.data.expiresAt === 'string' ? notification.data.expiresAt : '';
+  const expiryTime = Date.parse(rawExpiresAt);
+  const expiresAt = Number.isFinite(expiryTime) ? new Date(expiryTime).toISOString() : rawExpiresAt;
   // FCM's HTTP v1 API accepts protobuf Durations only: seconds with an `s`
   // suffix (for example, "22s"). Millisecond strings such as "22000ms" are
   // rejected, which would otherwise silently send the legacy Expo fallback
@@ -160,7 +164,7 @@ async function sendDirectCaptainOfferSignal(notification: RideNotification, toke
   const ttlSeconds = Math.max(0, Math.floor((new Date(expiresAt).getTime() - Date.now()) / 1000));
   let sent = false;
   for (const token of tokens) {
-    const response = await fetch(`https://fcm.googleapis.com/v1/projects/${raw.project_id}/messages:send`, { method: 'POST', headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ message: { token, data: isOffer ? { type: 'ride_offer', rideId: String(notification.data.rideId), offerId, expiresAt, ...(typeof notification.data.pickup === 'string' ? { pickup: notification.data.pickup } : {}), ...(typeof notification.data.drop === 'string' ? { drop: notification.data.drop } : {}), ...(typeof notification.data.fare === 'string' ? { fare: notification.data.fare } : {}) } : { type: 'ride_offer_closed', offerId }, android: { priority: 'high', ttl: `${isOffer ? ttlSeconds : 10}s` } } }) });
+    const response = await fetch(`https://fcm.googleapis.com/v1/projects/${raw.project_id}/messages:send`, { method: 'POST', headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ message: { token, data: isOffer ? { type: 'ride_offer', rideId: String(notification.data.rideId), offerId, expiresAt, ...(typeof notification.data.pickup === 'string' ? { pickup: notification.data.pickup } : {}), ...(typeof notification.data.drop === 'string' ? { drop: notification.data.drop } : {}), ...(typeof notification.data.fare === 'string' ? { fare: notification.data.fare } : {}), ...(typeof notification.data.pickupDistance === 'string' ? { pickupDistance: notification.data.pickupDistance } : {}), ...(typeof notification.data.tripDistance === 'string' ? { tripDistance: notification.data.tripDistance } : {}) } : { type: 'ride_offer_closed', offerId }, android: { priority: 'high', ttl: `${isOffer ? ttlSeconds : 10}s` } } }) });
     if (response.ok) { sent = true; continue; }
     const error = await response.text();
     // INVALID_ARGUMENT can describe a malformed message payload, not just a

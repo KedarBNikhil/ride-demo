@@ -257,7 +257,12 @@ Deno.serve(async (request) => {
       const dropAddress = String(draft?.drop ?? '').trim();
       const quoteId = String((draft?.routeQuote as Record<string, unknown> | undefined)?.id ?? '');
       if (!pickup || !drop || !['bike', 'auto'].includes(kind) || !Number.isInteger(passengerCount) || !/^[0-9a-f-]{36}$/i.test(quoteId)) return fail('A current road route is required before booking');
-      const { data: rideId, error } = await admin.rpc('consume_google_route_quote', { p_quote_id: quoteId, p_customer_id: userData.user.id, p_ride_type: kind, p_pickup_address: pickupAddress, p_drop_address: dropAddress, p_passenger_count: passengerCount });
+      const offerAssignmentId = draft?.offerAssignmentId;
+      if (offerAssignmentId != null && (typeof offerAssignmentId !== 'string' || !/^[0-9a-f-]{36}$/i.test(offerAssignmentId))) return fail('Invalid offer');
+      const args = { p_quote_id: quoteId, p_customer_id: userData.user.id, p_ride_type: kind, p_pickup_address: pickupAddress, p_drop_address: dropAddress, p_passenger_count: passengerCount };
+      const { data: rideId, error } = offerAssignmentId
+        ? await admin.rpc('consume_google_route_quote_with_offer', { ...args, p_assignment_id: offerAssignmentId })
+        : await admin.rpc('consume_google_route_quote', args);
       if (error || typeof rideId !== 'string') throw error ?? new Error('Ride request was not created');
       return response({ rideId });
     }

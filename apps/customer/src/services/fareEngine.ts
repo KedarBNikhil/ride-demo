@@ -59,6 +59,15 @@ export const roundFareHalfDown = (value: number) => {
   const cents = Math.round((roundMoney(value) + Number.EPSILON) * 100);
   return Math.floor(cents / 100) + (cents % 100 > 50 ? 1 : 0);
 };
+/** Apply the same whole-rupee rounding to the amount a customer pays. */
+export function calculateOfferCustomerCharge(fare: number, type: 'free_ride' | 'percentage', percentage: number | null, maximumDiscount: number | null): number {
+  if (type === 'free_ride') return 0;
+  let discount = roundMoney(fare * Number(percentage) / 100);
+  if (maximumDiscount != null) discount = Math.min(discount, Number(maximumDiscount));
+  let charge = roundFareHalfDown(roundMoney(fare - discount));
+  if (maximumDiscount != null) charge = Math.max(charge, Math.ceil(fare - Number(maximumDiscount)));
+  return charge;
+}
 const blocksOver = (distanceMeters: number, includedMeters: number, blockMeters: number) =>
   Math.ceil(Math.max(0, distanceMeters - includedMeters) / blockMeters);
 

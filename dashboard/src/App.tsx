@@ -12,6 +12,7 @@ import { FraudPage } from '@/pages/FraudPage';
 import { CaptainSettlementsPage } from '@/pages/CaptainSettlementsPage';
 import { CaptainDocumentChangesPage } from '@/pages/CaptainDocumentChangesPage';
 import { SystemHealthPage } from '@/pages/SystemHealthPage';
+import { CustomerOffersPage } from '@/pages/CustomerOffersPage';
 import { Card } from '@/components/ui';
 import { isSupabaseConfigured } from '@/lib/supabase';
 
@@ -76,6 +77,7 @@ export default function App() {
       <Route element={<DashboardLayout />} path="/">
         <Route index element={<OverviewPage />} />
         <Route path="customers" element={<CustomersPage />} />
+        <Route path="customer-offers" element={<CustomerOffersPage />} />
         <Route path="customers/:customerId" element={<CustomerDetailPage />} />
         <Route path="captains" element={<CaptainsPage />} />
         <Route path="captains/:captainId" element={<CaptainDetailPage />} />

@@ -25,7 +25,7 @@ function hasDisplayableLocation(value: unknown) {
  * while retaining the route the customer just selected, cancelled, or retried.
  */
 export function toReusableCustomerBookingDraft(ride: CustomerRide): CustomerRide {
-  const { id: _rideId, pickupOtp: _pickupOtp, routeQuote: _routeQuote, ...bookingDraft } = ride;
+  const { id: _rideId, pickupOtp: _pickupOtp, routeQuote: _routeQuote, selectedOffer: _selectedOffer, ...bookingDraft } = ride;
   return bookingDraft;
 }
 

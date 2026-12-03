@@ -32,7 +32,7 @@ export default {
     package: isStaging
       ? 'com.nandyalride.captain.staging'
       : 'com.nandyalride.captain',
-    versionCode: 11,
+    versionCode: isStaging ? 11 : 12,
     googleServicesFile: isStaging
       ? './firebase/staging/google-services.json'
       : './firebase/google-services.json',

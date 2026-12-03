@@ -12,6 +12,7 @@ const navItems = [
 
 const captainNavItems = [
   { to: '/captain-settlements', label: 'Settlements & daily payouts' },
+  { to: '/customer-offers', label: 'Customer offers' },
   { to: '/captain-document-changes', label: 'Document changes' },
 ];
 
