@@ -13,6 +13,7 @@ import { CaptainSettlementsPage } from '@/pages/CaptainSettlementsPage';
 import { CaptainDocumentChangesPage } from '@/pages/CaptainDocumentChangesPage';
 import { SystemHealthPage } from '@/pages/SystemHealthPage';
 import { CustomerOffersPage } from '@/pages/CustomerOffersPage';
+import { CaptainBonusesPage } from '@/pages/CaptainBonusesPage';
 import { Card } from '@/components/ui';
 import { isSupabaseConfigured } from '@/lib/supabase';
 
@@ -78,6 +79,7 @@ export default function App() {
         <Route index element={<OverviewPage />} />
         <Route path="customers" element={<CustomersPage />} />
         <Route path="customer-offers" element={<CustomerOffersPage />} />
+        <Route path="captain-bonuses" element={<CaptainBonusesPage />} />
         <Route path="customers/:customerId" element={<CustomerDetailPage />} />
         <Route path="captains" element={<CaptainsPage />} />
         <Route path="captains/:captainId" element={<CaptainDetailPage />} />

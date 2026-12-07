@@ -13,7 +13,7 @@ export function EndRideScreen({ rideId, onConfirmed, onIssueDone }: { rideId: st
   const [saving, setSaving] = useState(false); const [ride, setRide] = useState<DispatchRide | null>(null); const [payout, setPayout] = useState<CaptainRidePayout | null>(null); const [error, setError] = useState('');
   const [qrEnabled, setQrEnabled] = useState(false);
   useEffect(() => { setQrEnabled(false); }, [rideId]);
-  const refresh = useCallback(async () => { const [nextRide, nextPayout] = await Promise.all([rideDispatchService.getRide(rideId), rideDispatchService.getCaptainRidePayout(rideId)]); setRide(nextRide); setPayout(nextPayout); return nextRide; }, [rideId]);
+  const refresh = useCallback(async () => { const [nextRide, nextPayout, details] = await Promise.all([rideDispatchService.getRide(rideId), rideDispatchService.getCaptainRidePayout(rideId), rideDispatchService.getCaptainRideDetails(rideId).catch(() => null)]); setRide(details?.ride?.travelled_distance_km == null ? nextRide : { ...nextRide, travelled_distance_km: details.ride.travelled_distance_km }); setPayout(nextPayout); return nextRide; }, [rideId]);
   useEffect(() => { void refresh().catch(() => setRide(null)); }, [refresh]);
   const durationSeconds = ride?.started_at && ride?.completed_at ? Math.max(0, Math.floor((new Date(ride.completed_at).getTime() - new Date(ride.started_at).getTime()) / 1000)) : null;
   const duration = durationSeconds == null ? '—' : `${formatNumber(Math.floor(durationSeconds / 60))}:${formatNumber(durationSeconds % 60).padStart(2, '0')}`;

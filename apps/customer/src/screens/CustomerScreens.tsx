@@ -368,7 +368,7 @@ export function CustomerHomeScreen({
 }: {
   ride: CustomerRide;
   onPickLocation: (target: LocationTarget) => void;
-  onChooseDestination: (place: string, coordinate: Coordinate, pickup?: string, pickupCoordinate?: Coordinate) => void;
+  onChooseDestination: (place: string, coordinate?: Coordinate, pickup?: string, pickupCoordinate?: Coordinate) => void;
   onStartBooking: (pickup: string, coordinate: Coordinate) => void;
   onPickupHere: (pickup: string, coordinate: Coordinate) => void;
   onBookings: () => void;
@@ -572,7 +572,7 @@ export function CustomerHomeScreen({
                 <View style={styles.recentDestinations}><Text style={styles.homeSectionTitle}>{t('home.recentDestinations')}</Text>{recentDestinations.length ? recentDestinations.map((recent) => { const coordinate = { latitude: Number(recent.drop_latitude), longitude: Number(recent.drop_longitude) }; const saved = savedAddresses.some((item) => Math.abs(item.latitude - coordinate.latitude) < 0.0001 && Math.abs(item.longitude - coordinate.longitude) < 0.0001); return <RecentDestination key={recent.id} ride={recent} saved={saved} onPress={() => { selectionHaptic(); const pickup = userLocation ? (cachedAddress || t('location.gpsDefault')) : undefined; onChooseDestination(recent.drop_address, coordinate, pickup, userLocation ?? undefined); }} onSave={() => onSaveDestination(recent.drop_address, coordinate)} />; }) : <Text style={styles.recentDestinationsEmpty}>{t('home.recentDestinationsEmpty')}</Text>}</View>
                 <View style={styles.homeExpandedOnly}>
                   <View style={styles.sectionHeading}><Text style={styles.homeSectionTitle}>{t('home.nearby')}</Text><Text style={styles.homeSectionLink} onPress={() => { selectionHaptic(); handlePickLocation('drop'); }}>{t('home.seeAll')}</Text></View>
-                  <View style={styles.landmarkRow}>{landmarks.map((landmark) => <Pressable key={landmark.label} accessibilityRole="button" onPress={() => { if (!landmark.place?.coordinate) return; selectionHaptic(); onChooseDestination(landmark.label, landmark.place.coordinate); }} style={styles.landmarkCard}><Text style={styles.landmarkIcon}>{landmark.icon}</Text><Text style={styles.landmarkText} numberOfLines={2}>{landmark.label}</Text></Pressable>)}</View>
+                  <View style={styles.landmarkRow}>{landmarks.map((landmark) => <Pressable key={landmark.label} accessibilityRole="button" onPress={() => { if (!landmark.place) return; selectionHaptic(); onChooseDestination(landmark.place.label); }} style={styles.landmarkCard}><Text style={styles.landmarkIcon}>{landmark.icon}</Text><Text style={styles.landmarkText} numberOfLines={2}>{landmark.label}</Text></Pressable>)}</View>
                 </View>
               </View>
               <View pointerEvents="none" style={styles.homeSheetBrandWallpaper}>
@@ -683,6 +683,15 @@ export function LocationPickerScreen({
   const [gpsLoading, setGpsLoading] = useState(false);
   const [pinMode, setPinMode] = useState(false);
   const [cataloguePin, setCataloguePin] = useState<OfflineLocation | null>(null);
+  useFocusEffect(useCallback(() => {
+    if (!pinMode) return undefined;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      setCataloguePin(null);
+      setPinMode(false);
+      return true;
+    });
+    return () => subscription.remove();
+  }, [pinMode]));
   const [resolution, setResolution] = useState<Record<LocationTarget, 'unresolved' | 'located' | 'failed'>>({
     pickup: ride.pickupCoordinate ? 'located' : 'unresolved',
     drop: ride.dropCoordinate ? 'located' : 'unresolved',
@@ -723,8 +732,8 @@ export function LocationPickerScreen({
   const showLiveResults = hasCatalogueQuery && liveSuggestions.length > 0;
   const shown = hasCatalogueQuery
     ? offlineLocationCatalogue.filter((place) => {
-      const label = (place.labelKey ? t(`location.${place.labelKey}`) : place.label).toLocaleLowerCase();
-      return queryTerms.every((term) => label.includes(term));
+      const labels = `${place.label} ${place.labelKey ? t(`location.${place.labelKey}`) : ''}`.toLocaleLowerCase();
+      return queryTerms.every((term) => labels.includes(term));
     })
     : [];
   const pickupForSuggestionRoutes = target === 'drop' && resolution.pickup === 'located' ? ride.pickupCoordinate : undefined;
@@ -785,6 +794,10 @@ export function LocationPickerScreen({
       void selectSuggestion(liveSuggestions[0]);
       return;
     }
+    if (shown.length > 0) {
+      void selectCataloguePlace(shown[0]);
+      return;
+    }
     if (!hasCatalogueQuery || shown.length === 0) {
       setResolution((current) => ({ ...current, [target]: 'failed' }));
     }
@@ -792,15 +805,36 @@ export function LocationPickerScreen({
 
   const selectSuggestion = async (suggestion: PlaceSuggestion) => {
     const selectedTarget = target;
+    const updateSeq = ++locationUpdateSeq.current[selectedTarget];
     setLiveSuggestions([]);
     setLiveStatus('idle');
     const sessionToken = placesSessionToken.current;
     placesSessionToken.current = newPlacesSessionToken();
     try {
       const details = await googleMapsService.placeDetails(suggestion.placeId, sessionToken);
+      if (locationUpdateSeq.current[selectedTarget] !== updateSeq) return;
       choosePlace(suggestion.text || details.address, details.coordinate, selectedTarget);
     } catch (error) {
+      if (locationUpdateSeq.current[selectedTarget] !== updateSeq) return;
       console.warn('[place-details] lookup failed', error);
+      setResolution((current) => ({ ...current, [selectedTarget]: 'failed' }));
+    }
+  };
+
+  const selectCataloguePlace = async (place: OfflineLocation) => {
+    const selectedTarget = target;
+    if (place.coordinate) {
+      choosePlace(place.label, place.coordinate, selectedTarget);
+      return;
+    }
+    const updateSeq = ++locationUpdateSeq.current[selectedTarget];
+    try {
+      const details = await googleMapsService.geocode(`${place.label}, Nandyal`);
+      if (locationUpdateSeq.current[selectedTarget] !== updateSeq) return;
+      choosePlace(details.address, details.coordinate, selectedTarget);
+    } catch (error) {
+      if (locationUpdateSeq.current[selectedTarget] !== updateSeq) return;
+      console.warn('[catalogue-geocode] lookup failed', error);
       setResolution((current) => ({ ...current, [selectedTarget]: 'failed' }));
     }
   };
@@ -860,7 +894,7 @@ export function LocationPickerScreen({
     const catalogueRows = shown.map((place, i) => {
       const label = place.labelKey ? t(`location.${place.labelKey}`) : place.label;
       return (
-        <Pressable key={place.id} onPress={() => { setCataloguePin(place); setPinMode(true); }} style={[styles.resultRow, i < shown.length - 1 && styles.resultRowDivider]}>
+        <Pressable key={place.id} onPress={() => void selectCataloguePlace(place)} style={[styles.resultRow, i < shown.length - 1 && styles.resultRowDivider]}>
           <SuggestionMarker distanceMeters={suggestionRouteDistances[`offline:${place.id}`]} /><Text style={styles.resultText} numberOfLines={2}>{label}</Text>
         </Pressable>
       );

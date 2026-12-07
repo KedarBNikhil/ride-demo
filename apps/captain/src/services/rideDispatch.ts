@@ -474,7 +474,8 @@ export const rideDispatchService = {
       this.getCaptainPaymentIssue(rideId).catch(() => null),
     ]);
     if (detail.error || !detail.data) throw detail.error ?? new Error('Captain ride detail is unavailable');
-    return { ride, customerName: typeof (detail.data as { customer_name?: unknown }).customer_name === 'string' ? (detail.data as { customer_name: string }).customer_name : null, payout, paymentIssue };
+    const detailRide = detail.data as { customer_name?: unknown; travelled_distance_km?: number | string | null };
+    return { ride: { ...ride, travelled_distance_km: detailRide.travelled_distance_km == null ? ride.travelled_distance_km : Number(detailRide.travelled_distance_km) }, customerName: typeof detailRide.customer_name === 'string' ? detailRide.customer_name : null, payout, paymentIssue };
   },
 
   async getCaptainPendingOffer(rideId: string, offerId: string): Promise<CaptainRideRequest | null> {
