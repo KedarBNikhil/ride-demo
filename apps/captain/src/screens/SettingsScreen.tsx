@@ -76,6 +76,7 @@ export function SettingsScreen({
   onPayoutDetails,
   onHelp,
   onTrainingVideos,
+  onIncentives,
   onAccountDeleted,
   onLoggedOut,
 }: {
@@ -89,6 +90,7 @@ export function SettingsScreen({
   onPayoutDetails?: () => void;
   onHelp?: () => void;
   onTrainingVideos?: () => void;
+  onIncentives?: () => void;
   onAccountDeleted?: () => void;
   onLoggedOut?: () => void;
 }) {
@@ -239,6 +241,9 @@ export function SettingsScreen({
       {profile && <View style={styles.section}>
         <Text style={styles.sectionLabel}>{t('profile.account')}</Text>
         <View style={styles.groupedRows}>
+          {ratingRole === 'captain' && <Pressable onPress={onIncentives} accessibilityRole="button" style={styles.groupedRow}>
+            <Text style={styles.chipName}>{t('captain.incentives.title')}</Text><Text style={styles.rowChevron}>›</Text>
+          </Pressable>}
           {ratingRole === 'captain' && <Pressable onPress={onDocuments} accessibilityRole="button" style={styles.groupedRow}>
             <Text style={styles.chipName}>{t('captain.yourDocuments')}</Text>
             <Text style={styles.rowChevron}>›</Text>

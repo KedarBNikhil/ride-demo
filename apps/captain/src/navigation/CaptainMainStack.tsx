@@ -5,6 +5,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import type { AppLanguage } from '../i18n/createI18n';
 import { CaptainBookingsScreen, CaptainDashboardScreen } from '../screens/captain/CaptainDashboardScreen';
 import { CaptainEarningsScreen } from '../screens/captain/CaptainEarningsScreen';
+import { CaptainIncentivesScreen } from '../screens/captain/CaptainIncentivesScreen';
 import { ToPickupScreen } from '../screens/captain/ToPickupScreen';
 import { StartRideScreen } from '../screens/captain/StartRideScreen';
 import { TripInProgressScreen } from '../screens/captain/TripInProgressScreen';
@@ -228,7 +229,8 @@ export function CaptainMainStack({ online, onToggle, onLanguageChange, onTripCom
     <Stack.Screen name="TrainingVideos">{({ navigation }) => <TrainingVideosScreen onBack={() => navigation.goBack()} onOpen={() => navigation.navigate('OnboardingTraining')} onOpenGoOnline={() => navigation.navigate('GoOnlineTraining')} />}</Stack.Screen>
     <Stack.Screen name="GoOnlineTraining">{({ navigation }) => <GoOnlineTrainingScreen onBack={() => navigation.goBack()} />}</Stack.Screen>
     <Stack.Screen name="OnboardingTraining">{({ navigation }) => <OnboardingTrainingScreen onBack={() => navigation.goBack()} />}</Stack.Screen>
-    <Stack.Screen name="Settings">{({ navigation }) => <SettingsScreen profile ratingRole="captain" onBack={() => navigation.goBack()} onLanguageChange={(language) => { void onLanguageChange(language).then(() => navigation.goBack()); }} onAbout={() => navigation.navigate('About')} onDocuments={() => navigation.navigate('YourDocuments')} onPayoutDetails={() => navigation.navigate('EditPayoutDetails')} onHelp={() => navigation.navigate('CaptainIssueHistory')} onTrainingVideos={() => navigation.navigate('TrainingVideos')} onAccountDeleted={onAccountDeleted} onLoggedOut={onLoggedOut} />}</Stack.Screen>
+    <Stack.Screen name="CaptainIncentives">{({ navigation }) => <CaptainIncentivesScreen onBack={() => navigation.goBack()} />}</Stack.Screen>
+    <Stack.Screen name="Settings">{({ navigation }) => <SettingsScreen profile ratingRole="captain" onBack={() => navigation.goBack()} onLanguageChange={(language) => { void onLanguageChange(language).then(() => navigation.goBack()); }} onAbout={() => navigation.navigate('About')} onDocuments={() => navigation.navigate('YourDocuments')} onPayoutDetails={() => navigation.navigate('EditPayoutDetails')} onHelp={() => navigation.navigate('CaptainIssueHistory')} onTrainingVideos={() => navigation.navigate('TrainingVideos')} onIncentives={() => navigation.navigate('CaptainIncentives')} onAccountDeleted={onAccountDeleted} onLoggedOut={onLoggedOut} />}</Stack.Screen>
     <Stack.Screen name="YourDocuments">{({ navigation }) => <YourDocumentsScreen onBack={() => navigation.goBack()} />}</Stack.Screen>
     <Stack.Screen name="EditPayoutDetails">{({ navigation }) => <EditPayoutDetailsScreen onBack={() => navigation.goBack()} onEdit={(method) => navigation.navigate('EditPayoutForm', { method })} />}</Stack.Screen>
     <Stack.Screen name="EditPayoutForm">{({ navigation, route }) => <EditPayoutFormScreen method={(route.params as { method: 'bank' | 'upi' }).method} onBack={() => navigation.goBack()} />}</Stack.Screen>

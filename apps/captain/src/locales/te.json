@@ -343,6 +343,7 @@
     "vehicle": "AP {{district}} TX {{number}}"
   },
   "captain": {
+    "incentives": { "title": "బోనస్", "description": "లక్ష్య వ్యవధి ప్రకారం మీకు అందుబాటులో ఉన్న బోనస్‌లను చూడండి.", "daily": "రోజువారీ", "weekly": "వారంవారీ", "monthly": "నెలవారీ", "comingSoon": "బోనస్ ప్రచారాలు త్వరలో వస్తాయి", "comingSoonBody": "ఈ సౌకర్యం సిద్ధమైనప్పుడు మీ బోనస్ ప్రచారాలు ఇక్కడ కనిపిస్తాయి." },
     "trainingVideos": "శిక్షణ వీడియోలు",
     "trainingGoOnline": "ఆన్‌లైన్‌లో రైడ్ అంగీకరించడం",
     "trainingShowControls": "వీడియో నియంత్రణలను చూపించండి లేదా దాచండి",

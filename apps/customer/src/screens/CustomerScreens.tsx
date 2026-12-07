@@ -29,7 +29,7 @@ import Svg, { Circle, Line, Path } from 'react-native-svg';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { useTranslation } from 'react-i18next';
-import { CalendarClock, CircleUserRound, House } from 'lucide-react-native';
+import { BadgePercent, CalendarClock, CircleUserRound, Gift, House } from 'lucide-react-native';
 import { PrimaryButton } from '../components/PrimaryButton';
 import { useDialog } from '../components/ThemedDialog';
 import { ScreenHeader, ScreenShell } from '../components/ScreenShell';
@@ -1442,17 +1442,32 @@ function PromotionOfferCard({ promotion, t, compact = false, strip = false }: { 
 
 export function CustomerOffersScreen({ onBack }: { onBack: () => void }) {
   const { t, i18n } = useTranslation();
-  const [promotion, setPromotion] = useState<CustomerPromotionStatus | null>(null);
   const [offers, setOffers] = useState<TargetedOffer[]>([]);
-  const [loaded, setLoaded] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
   useFocusEffect(useCallback(() => {
-    void rideDispatchService.getCustomerPromotionStatus().then(setPromotion).catch(() => setPromotion(null)).finally(() => setLoaded(true));
-    void rideDispatchService.getTargetedOffers().then(setOffers).catch(() => setOffers([]));
+    let active = true;
+    setLoading(true);
+    setError(false);
+    void rideDispatchService.getTargetedOffers().then((result) => { if (active) setOffers(result); }).catch(() => { if (active) { setOffers([]); setError(true); } }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, []));
-  const eligible = Boolean(promotion?.promotion_enabled && promotion.remaining_free_rides > 0);
+  const te = i18n.language?.startsWith('te');
   return <ScreenShell back={onBack} title={t('rides.offers')}>
-    {!loaded ? <Text style={styles.offersEmpty}>{t('login.pleaseWait')}</Text> : eligible ? <PromotionOfferCard promotion={promotion} t={t} /> : offers.length === 0 ? <Text style={styles.offersEmpty}>No offers being offered at the moment</Text> : null}
-    {offers.map((offer) => <View key={offer.assignment_id} style={styles.promotionCard}><Text style={styles.promotionTitle}>{offer.name}</Text><Text style={styles.promotionDetail}>{offer.discount_type === 'free_ride' ? (i18n.language?.startsWith('te') ? 'ఉచిత ప్రయాణం' : 'Free ride') : `${offer.percentage}% ${i18n.language?.startsWith('te') ? 'తగ్గింపు' : 'off'}`} · {offer.remaining_uses} {i18n.language?.startsWith('te') ? 'మిగిలినవి' : 'remaining'}</Text></View>)}
+    {loading ? <Text style={styles.offersEmpty}>{t('login.pleaseWait')}</Text> : error ? <Text style={styles.offersEmpty}>{te ? 'ఆఫర్లను లోడ్ చేయలేకపోయాం. మళ్లీ ప్రయత్నించండి.' : 'Could not load offers. Please try again.'}</Text> : offers.length === 0 ? <Text style={styles.offersEmpty}>{te ? 'ప్రస్తుతం ఆఫర్లు అందుబాటులో లేవు.' : 'No offers are available currently.'}</Text> : offers.map((offer) => <View key={offer.assignment_id} style={styles.profileOfferCard}>
+      <View style={styles.profileOfferBody}>
+        <View style={styles.profileOfferIcon}>{offer.discount_type === 'free_ride' ? <Gift size={30} color={colors.primaryDark} /> : <BadgePercent size={32} color={colors.primaryDark} />}</View>
+        <View style={styles.profileOfferContent}>
+          <Text style={styles.profileOfferValue}>{offer.discount_type === 'free_ride' ? (te ? 'ఉచిత ప్రయాణం' : 'FREE RIDE') : `${offer.percentage}% ${te ? 'తగ్గింపు' : 'OFF'}`}</Text>
+          <Text style={styles.profileOfferName}>{offer.name}</Text>
+          <View style={styles.profileOfferBadge}><Text style={styles.profileOfferBadgeText}>{offer.remaining_uses} {te ? 'మిగిలినవి' : 'remaining'}</Text></View>
+        </View>
+      </View>
+      <View style={styles.profileOfferFooter}>
+        {offer.maximum_discount != null && offer.discount_type === 'percentage' && <Text style={styles.profileOfferFooterText}>{te ? 'గరిష్ఠ తగ్గింపు' : 'Maximum discount'}: {formatFare(Number(offer.maximum_discount))}</Text>}
+        <Text style={styles.profileOfferFooterText}>{te ? 'మీ ప్రయాణాన్ని ఎంచుకునేటప్పుడు ఆఫర్‌ను వర్తింపజేయండి' : 'Apply while choosing your ride'}</Text>
+      </View>
+    </View>)}
   </ScreenShell>;
 }
 
@@ -2119,6 +2134,16 @@ const styles = StyleSheet.create({
   homeSheetDynamicContent: { gap: 10, paddingHorizontal: 16, paddingBottom: 12 },
   homeSheetBrandWallpaper: { aspectRatio: 1152 / 928, backgroundColor: colors.bg, overflow: 'hidden', width: '100%' },
   homeSheetBrandArtwork: { ...StyleSheet.absoluteFillObject, height: '100%', opacity: 0.22, width: '100%' },
+  profileOfferCard: { backgroundColor: colors.surface, borderColor: colors.primary, borderRadius: radii.lg, borderWidth: 1, marginBottom: 12, paddingHorizontal: 16, paddingVertical: 14 },
+  profileOfferBody: { alignItems: 'center', flexDirection: 'row' },
+  profileOfferIcon: { alignItems: 'center', backgroundColor: colors.primaryLight, borderRadius: radii.pill, height: 58, justifyContent: 'center', marginRight: 16, width: 58 },
+  profileOfferContent: { flex: 1, alignItems: 'flex-start', gap: 4 },
+  profileOfferValue: { color: colors.primaryDark, fontFamily: fontFamilyExtraBold, fontSize: fontSize.xl },
+  profileOfferName: { color: colors.textPrimary, fontFamily: fontFamilyBold, fontSize: fontSize.md },
+  profileOfferBadge: { backgroundColor: colors.primaryLight, borderRadius: radii.pill, paddingHorizontal: 10, paddingVertical: 4 },
+  profileOfferBadgeText: { color: colors.primaryDark, fontFamily: fontFamilySemiBold, fontSize: fontSize.xs },
+  profileOfferFooter: { borderTopColor: colors.border, borderTopWidth: 1, gap: 4, marginTop: 12, paddingTop: 10 },
+  profileOfferFooterText: { color: colors.textSecondary, fontFamily, fontSize: fontSize.sm },
   promotionCard: { backgroundColor: colors.successLight, borderColor: colors.success, borderRadius: radii.md, borderWidth: 1, gap: 3, padding: 12 },
   promotionCardCompact: { padding: 10 },
   promotionTitle: { color: colors.success, fontFamily, fontSize: fontSize.sm, fontWeight: '800' },

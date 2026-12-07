@@ -343,6 +343,7 @@
     "vehicle": "AP {{district}} TX {{number}}"
   },
   "captain": {
+    "incentives": { "title": "Bonus", "description": "See bonuses available to you by target period.", "daily": "Daily", "weekly": "Weekly", "monthly": "Monthly", "comingSoon": "Bonus campaigns coming soon", "comingSoonBody": "Your bonus campaigns will appear here when this feature is ready." },
     "trainingVideos": "Training videos",
     "trainingGoOnline": "Go online and accept a ride",
     "trainingShowControls": "Show or hide video controls",

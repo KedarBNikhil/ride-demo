@@ -28,7 +28,7 @@ function getProfileStats(rides: DispatchRide[]): ProfileStats {
   return { rides: completedRides.length, kilometres };
 }
 
-export function CustomerProfileScreen({ onHome, onBookings, onHelp, onSavedAddresses, onSettings, onSafety, onAbout, onAccountDeleted, onLoggedOut }: { onHome: () => void; onBookings: () => void; onHelp: () => void; onSavedAddresses: () => void; onSettings: () => void; onSafety: () => void; onAbout: () => void; onAccountDeleted: () => void; onLoggedOut: () => void }) {
+export function CustomerProfileScreen({ onHome, onBookings, onOffers, onHelp, onSavedAddresses, onSettings, onSafety, onAbout, onAccountDeleted, onLoggedOut }: { onHome: () => void; onBookings: () => void; onOffers: () => void; onHelp: () => void; onSavedAddresses: () => void; onSettings: () => void; onSafety: () => void; onAbout: () => void; onAccountDeleted: () => void; onLoggedOut: () => void }) {
   const { t } = useTranslation();
   const { tabBarHeight } = useBottomTabBarMetrics();
   const dialog = useDialog();
@@ -101,7 +101,7 @@ export function CustomerProfileScreen({ onHome, onBookings, onHelp, onSavedAddre
       </View>
       <MenuSection title={t('profile.account')}>
         <MenuRow icon="history" title={t('profile.history')} onPress={onBookings} />
-        <MenuRow icon="gift" title={t('profile.offers')} onPress={() => dialog({ title: t('profile.offers'), message: t('profile.offersMessage') })} />
+        <MenuRow icon="gift" title={t('profile.offers')} onPress={onOffers} />
         <MenuRow icon="bookmark" title={t('profile.savedAddresses')} onPress={onSavedAddresses} />
         <MenuRow icon="safety" title={t('profile.setupSafety')} subtitle={t('home.safetySubtitle')} onPress={onSafety} />
       </MenuSection>
