@@ -239,13 +239,20 @@ export interface CaptainDocumentChangeQueueRow {
   captain_id: string;
   captain_name: string | null;
   captain_phone: string | null;
-  document_type: 'license' | 'rc' | 'insurance';
+  document_type: 'license' | 'rc' | 'aadhar';
   verification_status: 'pending' | 'verified' | 'rejected' | 'reupload_required';
-  change_request_status: 'requested' | 'approved' | 'rejected' | 'none';
+  change_request_status: 'requested' | 'approved' | 'pending' | 'rejected' | 'none';
   change_requested_at: string | null;
   replacement_submitted_at: string | null;
   review_note: string | null;
   storage_path: string | null;
+}
+
+export interface CaptainDocumentApprovalRow {
+  document_id: string; captain_id: string; captain_name: string | null; captain_phone: string | null;
+  document_type: string; verification_status: string; change_request_status: string; application_status: string;
+  entry_at: string | null; reviewed_at: string | null; review_note: string | null;
+  storage_path: string | null; back_storage_path: string | null; history_id?: string;
 }
 
 export interface CaptainSettlementRow {

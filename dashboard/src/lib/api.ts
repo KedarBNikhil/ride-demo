@@ -366,6 +366,20 @@ export async function fetchCaptainDocumentChangeQueue(): Promise<CaptainDocument
   return (rows ?? []) as CaptainDocumentChangeQueueRow[];
 }
 
+export async function fetchCaptainDocumentApprovals(): Promise<import('./types').CaptainDocumentApprovalRow[]> {
+  const rows = await unwrap(() => supabase!.rpc('operator_captain_document_approvals'));
+  return (rows ?? []) as import('./types').CaptainDocumentApprovalRow[];
+}
+
+export async function fetchCaptainDocumentSubmissionHistory(): Promise<import('./types').CaptainDocumentApprovalRow[]> {
+  const rows = await unwrap(() => supabase!.rpc('operator_captain_document_submission_history'));
+  return (rows ?? []) as import('./types').CaptainDocumentApprovalRow[];
+}
+
+export function reviewCaptainOnboardingDocument(documentId: string, approve: boolean, note?: string) {
+  return unwrap(() => supabase!.rpc('operator_review_onboarding_document', { p_document_id: documentId, p_approve: approve, p_note: note?.trim() || null }));
+}
+
 export function reviewCaptainDocumentChange(documentId: string, approve: boolean, note?: string) {
   return unwrap(() => supabase!.rpc('operator_review_captain_document_change', {
     p_document_id: documentId,

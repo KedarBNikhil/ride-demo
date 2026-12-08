@@ -2,7 +2,7 @@ import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useEffect, useState } from 'react';
 import { I18nextProvider } from 'react-i18next';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, Pressable, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { DialogProvider } from '../components/ThemedDialog';
@@ -76,6 +76,18 @@ export function CaptainAppNavigator() {
   }, [accountReloadRequest]);
   useEffect(() => {
     if (accountStatus === 'approved') void rideDispatchService.getCaptainAvailability().then(setCaptainOnline).catch(() => setCaptainOnline(false));
+  }, [accountStatus]);
+  useEffect(() => {
+    if (accountStatus !== 'submitted' && accountStatus !== 'rejected') return;
+    let mounted = true;
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      void captainOnboardingService.resolveAuthenticatedAccount().then((account) => {
+        if (!mounted || account.status !== 'approved') return;
+        setProfile(account.profile); setOnboardingRoute(account.onboardingRoute); setAccountStatus(account.status);
+      }).catch(() => undefined);
+    });
+    return () => { mounted = false; subscription.remove(); };
   }, [accountStatus]);
   const chooseLanguage = async (next: AppLanguage) => { setLanguage(next); await i18n.changeLanguage(next); await AsyncStorage.setItem('sawaari.captain.language', next); setHasLanguage(true); };
   if (hasLanguage === null || !accountReady) return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator /></View>;

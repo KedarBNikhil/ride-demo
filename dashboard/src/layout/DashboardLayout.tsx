@@ -13,8 +13,8 @@ const navItems = [
 const captainNavItems = [
   { to: '/captain-settlements', label: 'Settlements & daily payouts' },
   { to: '/captain-bonuses', label: 'Captain bonuses' },
-  { to: '/customer-offers', label: 'Customer offers' },
   { to: '/captain-document-changes', label: 'Document changes' },
+  { to: '/captain-document-approvals', label: 'Document approvals' },
 ];
 
 export function DashboardLayout() {
@@ -29,11 +29,17 @@ export function DashboardLayout() {
           <div className="text-xs text-slate-400">Operator Dashboard</div>
         </div>
         <nav className="mt-2 flex-1 space-y-1 px-3">
-          {navItems.slice(0, 2).map((item) => (
+          {navItems.slice(0, 1).map((item) => (
             <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => `block rounded-lg px-3 py-2 text-sm font-medium transition-colors ${isActive ? 'bg-indigo-600 text-white' : 'hover:bg-slate-800 hover:text-white'}`}>
               {item.label}
             </NavLink>
           ))}
+          <div className="space-y-1">
+            <NavLink to="/customers" end className={({ isActive }) => `block rounded-lg px-3 py-2 text-sm font-medium transition-colors ${isActive ? 'bg-indigo-600 text-white' : 'hover:bg-slate-800 hover:text-white'}`}>Customers</NavLink>
+            <div className="ml-3 space-y-1 border-l border-slate-700 pl-2">
+              <NavLink to="/customer-offers" className={({ isActive }) => `block rounded-md px-2 py-1.5 text-xs font-medium transition-colors ${isActive ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white'}`}>Customer offers</NavLink>
+            </div>
+          </div>
           <div className="space-y-1">
             <NavLink to="/captains" end className={({ isActive }) => `block rounded-lg px-3 py-2 text-sm font-medium transition-colors ${isActive ? 'bg-indigo-600 text-white' : 'hover:bg-slate-800 hover:text-white'}`}>
               Captains

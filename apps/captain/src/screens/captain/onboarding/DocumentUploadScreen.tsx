@@ -15,12 +15,13 @@ const documentTypes: { type: CaptainDocumentType; icon: string; label: string }[
   { type: 'aadhar', icon: '🪪', label: 'captain.aadharDetails' },
 ];
 
-export function DocumentUploadScreen({ onBack, onComplete }: { onBack: () => void; onComplete: () => void }) {
+export function DocumentUploadScreen({ onBack, onComplete, replacement, submitReplacement }: { onBack: () => void; onComplete: () => void; replacement?: { id: string; type: CaptainDocumentType }; submitReplacement?: (documents: CaptainDocumentPair) => Promise<void> }) {
   const { t } = useTranslation();
   const dialog = useDialog();
   const [documents, setDocuments] = useState<Partial<Record<CaptainDocumentType, Partial<CaptainDocumentPair>>>>({});
   const [saving, setSaving] = useState(false);
-  const allAttached = documentTypes.every(({ type }) => documents[type]?.front && documents[type]?.back);
+  const shownTypes = replacement ? documentTypes.filter(({ type }) => type === replacement.type) : documentTypes;
+  const allAttached = shownTypes.every(({ type }) => documents[type]?.front && documents[type]?.back);
 
   const pick = async (type: CaptainDocumentType, side: 'front' | 'back', source: 'camera' | 'library') => {
     const permission = source === 'camera' ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -45,7 +46,9 @@ export function DocumentUploadScreen({ onBack, onComplete }: { onBack: () => voi
     if (!allAttached) return;
     setSaving(true);
     try {
-      await captainOnboardingService.saveDocuments(documents as Record<CaptainDocumentType, CaptainDocumentPair>);
+      if (replacement && submitReplacement) await submitReplacement(documents[replacement.type] as CaptainDocumentPair);
+      else if (replacement) await captainOnboardingService.resubmitDocument(replacement.id, documents[replacement.type] as CaptainDocumentPair);
+      else await captainOnboardingService.saveDocuments(documents as Record<CaptainDocumentType, CaptainDocumentPair>);
       onComplete();
     } catch {
       // Keep the selected documents in memory so a transient upload error can
@@ -56,7 +59,7 @@ export function DocumentUploadScreen({ onBack, onComplete }: { onBack: () => voi
     }
   };
   return <ScreenShell back={onBack} title={t('captain.documentTitle')}><View style={styles.hero}><Text style={styles.emoji}>📄</Text><Text style={styles.help}>{t('captain.documentsSubtitle')}</Text></View>
-    {documentTypes.map(({ type, icon, label }) => { const document = documents[type]; return <View key={type} style={[styles.slot, shadows.soft]}><Text style={styles.slotIcon}>{icon}</Text><View style={styles.detail}><Text style={styles.slotTitle}>{t(label)}</Text><Text style={styles.empty}>{t('captain.documentSidesHint')}</Text><View style={styles.sideActions}><Pressable onPress={() => choose(type, 'front')} style={[styles.sideButton, document?.front && styles.sideReady]}><Text style={[styles.sideButtonText, document?.front && styles.sideButtonTextReady]}>{document?.front ? t('captain.frontAdded') : t('captain.front')}</Text></Pressable><Pressable onPress={() => choose(type, 'back')} style={[styles.sideButton, document?.back && styles.sideReady]}><Text style={[styles.sideButtonText, document?.back && styles.sideButtonTextReady]}>{document?.back ? t('captain.backAdded') : t('captain.back')}</Text></Pressable></View></View></View>; })}
+    {shownTypes.map(({ type, icon, label }) => { const document = documents[type]; return <View key={type} style={[styles.slot, shadows.soft]}><Text style={styles.slotIcon}>{icon}</Text><View style={styles.detail}><Text style={styles.slotTitle}>{t(label)}</Text><Text style={styles.empty}>{t('captain.documentSidesHint')}</Text><View style={styles.sideActions}><Pressable onPress={() => choose(type, 'front')} style={[styles.sideButton, document?.front && styles.sideReady]}><Text style={[styles.sideButtonText, document?.front && styles.sideButtonTextReady]}>{document?.front ? t('captain.frontAdded') : t('captain.front')}</Text></Pressable><Pressable onPress={() => choose(type, 'back')} style={[styles.sideButton, document?.back && styles.sideReady]}><Text style={[styles.sideButtonText, document?.back && styles.sideButtonTextReady]}>{document?.back ? t('captain.backAdded') : t('captain.back')}</Text></Pressable></View></View></View>; })}
     <PrimaryButton label={saving ? t('login.pleaseWait') : t('actions.continue')} onPress={() => { void continueFlow(); }} disabled={!allAttached || saving} />
   </ScreenShell>;
 }

@@ -1,9 +1,10 @@
 import { supabase } from '../lib/supabase';
+import type { CaptainDocumentPair } from './captainOnboarding';
 
 export type CaptainDocumentType = 'license' | 'rc' | 'aadhar';
 export type CaptainManagedDocument = {
   id: string; document_type: CaptainDocumentType; verification_status: 'pending' | 'verified' | 'rejected' | 'reupload_required';
-  change_request_status: 'none' | 'requested' | 'approved' | 'rejected'; review_note: string | null;
+  change_request_status: 'none' | 'requested' | 'approved' | 'pending' | 'rejected'; review_note: string | null;
 };
 export type ReplacementFile = { uri: string; name: string };
 
@@ -31,14 +32,20 @@ export const captainDocumentsService = {
     const { error } = await requireClient().rpc('captain_request_document_change', { p_document_id: documentId });
     if (error) throw error;
   },
-  async submitReplacement(document: CaptainManagedDocument, file: ReplacementFile) {
+  async submitReplacement(document: CaptainManagedDocument, files: CaptainDocumentPair) {
     const client = requireClient(); const userId = await currentUserId();
-    const response = await fetch(file.uri); const binary = await response.arrayBuffer();
-    const extension = file.name.split('.').pop()?.toLowerCase() || 'jpg';
-    const path = `${userId}/${document.document_type}-${Date.now()}.${extension}`;
-    const { error: uploadError } = await client.storage.from('captain-documents').upload(path, binary, { contentType: contentType(file.name), upsert: false });
-    if (uploadError) throw uploadError;
-    const { error } = await client.rpc('captain_submit_document_replacement', { p_document_id: document.id, p_storage_path: path });
+    const upload = async (side: 'front' | 'back', file: ReplacementFile) => {
+      const response = await fetch(file.uri); const binary = await response.arrayBuffer();
+      const rawExtension = file.name.split('.').pop()?.toLowerCase();
+      const extension = rawExtension === 'png' || rawExtension === 'webp' || rawExtension === 'jpeg' ? rawExtension : 'jpg';
+      const path = `${userId}/${document.document_type}-${side}-${Date.now()}-${Math.random().toString(36).slice(2)}.${extension}`;
+      const { error } = await client.storage.from('captain-documents').upload(path, binary, { contentType: contentType(file.name), upsert: false });
+      if (error) throw error;
+      return path;
+    };
+    const front = await upload('front', files.front);
+    const back = await upload('back', files.back);
+    const { error } = await client.rpc('captain_submit_document_replacement_pair', { p_document_id: document.id, p_front_path: front, p_back_path: back });
     if (error) throw error;
   },
 };

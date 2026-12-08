@@ -212,5 +212,22 @@ export const captainOnboardingService = {
     if (error) throw error;
     return data.status as 'draft' | 'submitted' | 'approved' | 'rejected';
   },
+  async resubmitDocument(documentId: string, documents: CaptainDocumentPair) {
+    const user = await currentCaptainUser();
+    const client = requireSupabase();
+    const upload = async (side: 'front' | 'back', file: CaptainDocument) => {
+      const binary = await (await fetch(file.uri)).arrayBuffer();
+      const extension = file.name.split('.').pop()?.toLowerCase();
+      const safeExtension = extension === 'png' || extension === 'webp' || extension === 'jpeg' ? extension : 'jpg';
+      const path = `${user.id}/onboarding-replacements/${documentId}/${side}-${Date.now()}-${Math.random().toString(36).slice(2)}.${safeExtension}`;
+      const { error } = await client.storage.from('captain-documents').upload(path, binary, { contentType: documentContentType(file), upsert: false });
+      if (error) throw error;
+      return path;
+    };
+    const front = await upload('front', documents.front);
+    const back = await upload('back', documents.back);
+    const { error } = await client.rpc('captain_resubmit_onboarding_document', { p_document_id: documentId, p_front_path: front, p_back_path: back });
+    if (error) throw error;
+  },
   resolveAuthenticatedAccount: resolveAuthenticatedCaptainAccount,
 };
