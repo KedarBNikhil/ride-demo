@@ -57,7 +57,7 @@ export async function dismissCaptainOfferNotification(offer: CaptainOfferNotific
 export function customerRideNotificationFromData(data: unknown): CustomerRideNotification | null {
   if (!data || typeof data !== 'object') return null;
   const { type, rideId } = data as Record<string, unknown>;
-  if (typeof type !== 'string' || !['ride_accepted', 'ride_arrived', 'ride_in_progress', 'ride_completed', 'ride_cancelled', 'customer_support_message'].includes(type)) return null;
+  if (typeof type !== 'string' || !['ride_accepted', 'ride_arrived', 'ride_in_progress', 'ride_completed', 'ride_cancelled', 'ride_searching', 'customer_support_message'].includes(type)) return null;
   if (typeof rideId !== 'string' || !uuidPattern.test(rideId)) return null;
   return { rideId, type: type === 'customer_support_message' ? 'customer_support_message' : 'ride_update' };
 }

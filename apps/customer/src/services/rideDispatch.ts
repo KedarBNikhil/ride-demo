@@ -46,6 +46,7 @@ export type DispatchRide = {
   pricing_distance_meters?: number | null;
   customer_rating?: number | null;
   customer_rating_skipped_at?: string | null;
+  cancellation_actor?: string | null;
   cancellation_reason_code?: string | null;
   cancellation_reason_detail?: string | null;
   cancellation_charge?: number | null;

@@ -27,6 +27,23 @@ let firebaseToken: { value: string; expiresAt: number } | null = null;
 function notificationsFor(payload: WebhookPayload): RideNotification[] {
   const record = payload.record ?? {};
   const oldRecord = payload.old_record ?? {};
+  if (payload.type === 'UPDATE' && payload.table === 'captain_onboarding_documents' && typeof record.user_id === 'string' && record.verification_status !== oldRecord.verification_status) {
+    const names: Record<string, string> = { license: 'Driving licence', rc: 'Vehicle RC', aadhar: 'Aadhaar' };
+    const document = names[String(record.document_type)] ?? 'Document';
+    const status = String(record.verification_status);
+    if (status === 'rejected' || status === 'reupload_required') {
+      return [{ userId: record.user_id, variant: 'captain', title: 'Document update needed', body: `${document} needs attention. Open Sawaari Captain to review and resubmit.`, data: { type: 'captain_document_action_needed' } }];
+    }
+    if (status === 'verified') {
+      return [{ userId: record.user_id, variant: 'captain', title: 'Document verified', body: `Your ${document} has been verified.`, data: { type: 'captain_document_verified' } }];
+    }
+    if (status === 'pending' && (oldRecord.verification_status === 'rejected' || oldRecord.verification_status === 'reupload_required')) {
+      return [{ userId: record.user_id, variant: 'captain', title: 'Document resubmitted', body: `Your ${document} has been resubmitted for review.`, data: { type: 'captain_document_resubmitted' } }];
+    }
+  }
+  if (payload.type === 'UPDATE' && payload.table === 'captain_onboarding_applications' && typeof record.user_id === 'string' && record.status === 'approved' && oldRecord.status !== 'approved') {
+    return [{ userId: record.user_id, variant: 'captain', title: 'Your Sawaari account is ready!', body: 'Your documents are verified. Open Sawaari Captain and start accepting rides.', data: { type: 'captain_account_ready' } }];
+  }
   if (payload.table === 'customer_payment_issue_messages' && payload.type === 'INSERT' && record.sender_type === 'support' && typeof record.issue_id === 'string') {
     return [{ userId: '', variant: 'customer', title: 'New support message', body: 'A Sawaari support representative replied to your ride issue.', data: { issueId: record.issue_id, type: 'customer_support_message' } }];
   }
@@ -74,6 +91,7 @@ async function sendToTokens(notification: RideNotification, tokens: string[]) {
     if (!result.ok) throw new Error('Expo push delivery failed');
     const response = await result.json() as { data?: Array<{ status?: string; details?: { error?: string } }> };
     response.data?.forEach((ticket, index) => {
+      if (ticket.status === 'error') console.error('Expo push ticket rejected', { error: ticket.details?.error ?? 'unknown' });
       if (ticket.status === 'error' && ticket.details?.error === 'DeviceNotRegistered') invalidTokens.add(chunk[index]);
     });
   }
@@ -176,6 +194,28 @@ async function sendDirectCaptainOfferSignal(notification: RideNotification, toke
   return sent;
 }
 
+// Captain already registers FCM tokens for ride alerts. Use those for
+// onboarding too when Expo push credentials are unavailable for this project.
+async function sendCaptainReviewFcm(notification: RideNotification, tokens: string[]) {
+  if (!tokens.length) return false;
+  const accessToken = await firebaseAccessToken();
+  const raw = Deno.env.get('FIREBASE_SERVICE_ACCOUNT_JSON');
+  if (!accessToken || !raw) return false;
+  const account = JSON.parse(raw) as FirebaseServiceAccount;
+  let sent = false;
+  for (const token of tokens) {
+    const response = await fetch(`https://fcm.googleapis.com/v1/projects/${account.project_id}/messages:send`, {
+      method: 'POST', headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: { token, notification: { title: notification.title, body: notification.body }, data: { type: String(notification.data.type) }, android: { priority: 'high', notification: { channel_id: 'ride-updates', sound: 'default' } } } }),
+    });
+    if (response.ok) { sent = true; continue; }
+    const error = await response.text();
+    console.error('Captain review FCM delivery failed', { status: response.status, error: error.slice(0, 1000) });
+    if (error.includes('UNREGISTERED')) await supabase.from('captain_fcm_device_tokens').delete().eq('fcm_token', token);
+  }
+  return sent;
+}
+
 Deno.serve(async (request) => {
   if (request.method !== 'POST') return new Response('Method not allowed', { status: 405 });
   if (request.headers.get('x-dispatch-webhook-secret') !== Deno.env.get('DISPATCH_WEBHOOK_SECRET')) {
@@ -232,10 +272,15 @@ Deno.serve(async (request) => {
       if (!directDelivered && notification.data.type === 'ride_offer' && values.length && await isStillActionableOffer(String(notification.data.offerId))) {
         await sendToTokens(notification, values);
       }
+    } else if (notification.variant === 'captain' && String(notification.data.type).startsWith('captain_')) {
+      const { data: fcmTokens, error: fcmError } = await supabase.from('captain_fcm_device_tokens').select('fcm_token').eq('user_id', notification.userId);
+      if (fcmError) return Response.json({ error: fcmError.message }, { status: 500, headers: corsHeaders });
+      const sent = await sendCaptainReviewFcm(notification, fcmTokens?.map(({ fcm_token }) => fcm_token) ?? []);
+      if (!sent && values.length) await sendToTokens(notification, values);
     } else if (values.length) {
       await sendToTokens(notification, values);
     }
     delivered += values.length;
   }
-  return Response.json({ delivered }, corsHeaders);
+  return Response.json({ tokensConsidered: delivered }, corsHeaders);
 });

@@ -29,7 +29,7 @@ import Svg, { Circle, Line, Path } from 'react-native-svg';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { useTranslation } from 'react-i18next';
-import { BadgePercent, CalendarClock, CircleUserRound, Gift, House } from 'lucide-react-native';
+import { BadgePercent, CalendarClock, Check, ChevronRight, CircleUserRound, Gift, House, MapPin, MessageCircle, Phone, Tag, Wallet } from 'lucide-react-native';
 import { PrimaryButton } from '../components/PrimaryButton';
 import { useDialog } from '../components/ThemedDialog';
 import { ScreenHeader, ScreenShell } from '../components/ScreenShell';
@@ -1331,9 +1331,9 @@ export function RideTypeScreen({
       </Reanimated.View>
       <View style={[styles.rideOptionsFixedActions, { paddingBottom: bottomInset + 12 }, shadows.card]}>
         <View style={styles.bookingActionRow}><Pressable accessibilityRole="button" accessibilityState={{ expanded: paymentPickerOpen }} onPress={() => { selectionHaptic(); setPaymentPickerOpen(true); }} style={styles.paymentPreferenceToggle}>
-          <Text style={styles.rideOptionsExtra}>₹ {ride.paymentPreference === 'upi' ? t('rides.payOnline') : t('rides.cash')}</Text>
-          <Text style={styles.rideOptionsExtraChevron}>{paymentPickerOpen ? '⌃' : '⌄'}</Text>
-        </Pressable><Pressable accessibilityRole="button" onPress={() => setOffersOpen(true)} style={[styles.offersToggle, selectedOffer && styles.offersToggleSelected]}><Text style={styles.rideOptionsExtra}>{selectedOffer ? selectedOffer.name : '% Offers'}</Text><Text style={styles.rideOptionsExtraChevron}>›</Text></Pressable></View>
+          <Wallet size={22} color={colors.primaryDark} /><Text numberOfLines={1} style={styles.rideOptionsExtra}>{ride.paymentPreference === 'upi' ? t('rides.payOnline') : t('rides.cash')}</Text>
+          <ChevronRight size={20} color={colors.textMuted} />
+        </Pressable><View style={styles.bookingActionDivider} /><Pressable accessibilityRole="button" onPress={() => setOffersOpen(true)} style={styles.offersToggle}><Tag size={22} color={colors.primaryDark} /><Text numberOfLines={1} style={[styles.rideOptionsExtra, selectedOffer && styles.bookingActionSelected]}>{selectedOffer ? selectedOffer.name : t('rides.offers')}</Text><ChevronRight size={20} color={colors.textMuted} /></Pressable></View>
         {!offerValid && <Text style={styles.promotionUnavailable}>{i18n.language?.startsWith('te') ? 'ఈ ప్రయాణానికి ఆఫర్ వర్తించదు. మరో ఆఫర్ ఎంచుకోండి లేదా తీసివేయండి.' : 'This offer does not apply to this ride. Choose another offer or remove it.'}</Text>}
         <PrimaryButton label={t('rides.bookSelected', { ride: t(`rides.${selected}`) })} onPress={() => onNext(toCustomerBookingConfirmationSnapshot({ ...ride, kind: selected, selectedOffer }, routeQuote))} disabled={!validArea || !hasValidRouteQuote || routeLoading || !offerValid} />
       </View>
@@ -1481,12 +1481,14 @@ function CustomerFareValue({ display, t, alignStart = false }: { display: Custom
 export function BookingConfirmScreen({
   ride,
   beforeBook,
+  onBookingFinished,
   onBook,
   onBack,
   onInvalidRoute,
 }: {
   ride: CustomerRide;
   beforeBook: () => Promise<boolean>;
+  onBookingFinished: () => void;
   onBook: (ride: CustomerRide, rideId: string) => Promise<void>;
   onBack: () => void;
   onInvalidRoute: (target: LocationTarget) => void;
@@ -1512,10 +1514,12 @@ export function BookingConfirmScreen({
       dialog({ title: t('rides.routeUnavailable') });
       return;
     }
-    if (!await beforeBook()) return;
     bookingRef.current = true;
     setBooking(true);
+    let bookingStarted = false;
     try {
+      if (!await beforeBook()) return;
+      bookingStarted = true;
       const createdRide = await rideCreationService.create({ ...ride, offerAssignmentId: selectedOffer?.assignment_id });
       const confirmedRide = await rideDispatchService.getRide(createdRide.id);
       const confirmedFareDisplay = getCustomerFareDisplay({ kind: ride.kind, passengerCount: ride.passengerCount, routeQuote, promotion, backendRide: confirmedRide });
@@ -1529,6 +1533,7 @@ export function BookingConfirmScreen({
       const message = error instanceof Error ? error.message : '';
       dialog({ title: message.includes('Route quote expired') ? 'Route expired. Go back and refresh the route before booking.' : t('login.tryAgain') });
     } finally {
+      if (bookingStarted) onBookingFinished();
       bookingRef.current = false;
       setBooking(false);
     }
@@ -1588,6 +1593,7 @@ export function SearchingScreen({ rideId, rideKind, pickupCoordinate, nearbyCapt
   const statusTranslateY = useRef(new Animated.Value(0)).current;
   const [statusIndex, setStatusIndex] = useState(0);
   const [isSearching, setIsSearching] = useState(true);
+  const [captainRematching, setCaptainRematching] = useState(false);
   const searchFinished = useRef(false);
   const statusMessages = useMemo(() => [
     t('rides.searchingNearbyStatus'),
@@ -1619,6 +1625,7 @@ export function SearchingScreen({ rideId, rideKind, pickupCoordinate, nearbyCapt
       return () => clearTimeout(id);
     }
     return rideDispatchService.subscribeToRide(rideId, (ride) => {
+      setCaptainRematching(ride.status === 'searching' && ride.cancellation_actor === 'captain');
       if (ride.status === 'accepted' || ride.status === 'arrived' || ride.status === 'in_progress' || ride.status === 'completed') finishFound();
       if (ride.status === 'cancelled') finishUnavailable(ride);
     });
@@ -1698,6 +1705,7 @@ export function SearchingScreen({ rideId, rideKind, pickupCoordinate, nearbyCapt
         <Animated.Text style={[styles.searchingLoopItem, styles.searchingNandyalMark, { opacity: nandyalOpacity }]}>I ❤️ NDL</Animated.Text>
       </View>
       <Text style={styles.searchingTitle}>{t('rides.searchingTitle')}</Text>
+      {captainRematching && <Text style={styles.searchingSubtitle}>{t('rides.captainCancelledSearchingAgain')}</Text>}
       <Animated.Text style={[styles.searchingSubtitle, { opacity: statusOpacity, transform: [{ translateY: statusTranslateY }] }]}>{statusMessages[statusIndex]}</Animated.Text>
     </View>
     <CustomerTabBar active="bookings" onHome={onHome} onBookings={onBookings} onProfile={onProfile} />
@@ -1859,10 +1867,19 @@ export function RideConfirmedScreen({ ride, onHome, onCancelled, onBookings, onP
     </MapView>
     <Pressable onPress={onHome} accessibilityRole="button" style={[styles.assignedBack, shadows.soft]}><Text style={styles.rideOptionsBackText}>‹</Text></Pressable>
     <DraggableMapSheet bottom={tabBarHeight} collapsedHeight={280} maxHeight={windowHeight} style={[styles.assignedSheet, shadows.card]} contentContainerStyle={[styles.assignedSheetContent, { paddingBottom: 24 + bottomInset }]}>
-      {!arrived && <Text style={styles.bookingStatus}>{liveStatus === 'accepted' ? t('rides.bookedMessage') : t('rides.searchingSubtitle')}</Text>}
+      {!inProgress && <View style={styles.rideStatusHeader}><View style={styles.rideStatusIcon}>{arrived ? <MapPin size={21} color={colors.primaryDark} /> : <Check size={21} color={colors.primaryDark} />}</View><View style={styles.rideStatusText}><Text style={styles.bookingStatus}>{arrived ? t('rides.hereTitle') : liveStatus === 'accepted' ? t('rides.bookedMessage') : t('rides.searchingSubtitle')}</Text><Text style={styles.assignedSubtitle}>{t(arrived ? 'rides.hereSubtitle' : 'rides.confirmedTitle')}</Text></View></View>}
       {captainFinishingNearbyRide && <View style={styles.nearbyRideNotice}><Text style={styles.nearbyRideNoticeTitle}>Your Captain is completing a nearby ride</Text><Text style={styles.nearbyRideNoticeText}>They will head to your pickup as soon as that ride is complete.</Text></View>}
-      <View style={styles.assignedHeading}><View><Text style={styles.assignedTitle}>{t(inProgress ? 'rides.startedTitle' : arrived ? 'rides.hereTitle' : 'rides.confirmedTitle')}</Text><Text style={styles.assignedSubtitle}>{inProgress ? t('rides.startedSubtitle') : arrived ? t('rides.hereSubtitle') : t('rides.arriving')}</Text></View></View>
-      {hasCurrentRide && <View style={styles.assignedCaptainRow}><View style={styles.captainAvatar}><Text style={styles.captainAvatarEmoji}>👤</Text></View><View style={styles.assignedCaptainText}><Text style={styles.captainName}>{captainName}</Text><Text style={styles.assignedVehicle}>{vehicleType ? t(`rides.${vehicleType}`) : t('rides.captain')}</Text>{captainDetails?.vehiclePlateNumber ? <Text style={styles.assignedVehicle}>{t('rides.vehiclePlateNumber', { plate: captainDetails.vehiclePlateNumber })}</Text> : null}</View><View style={styles.assignedContact}><Pressable onPress={() => { if (ride.id) onOpenChat(ride.id, captainName); }} accessibilityRole="button" accessibilityLabel="Message captain" accessibilityState={{ disabled: !ride.id }} disabled={!ride.id} style={[styles.assignedCall, !ride.id && styles.assignedCallDisabled]}><View><Text style={styles.assignedCallText}>✉</Text>{unreadMessageCount > 0 && <View style={styles.messageUnreadBadge}><Text style={styles.messageUnreadBadgeText}>{unreadMessageCount > 9 ? '9+' : unreadMessageCount}</Text></View>}</View></Pressable><Pressable onPress={() => { void callCaptain(); }} accessibilityRole="button" accessibilityLabel="Call captain" accessibilityState={{ disabled: !captainDetails?.phone }} disabled={!captainDetails?.phone} style={[styles.assignedCall, !captainDetails?.phone && styles.assignedCallDisabled]}><Text style={styles.assignedCallText}>☎</Text></Pressable></View></View>}
+      {inProgress && <View style={styles.assignedHeading}><View><Text style={styles.assignedTitle}>{t('rides.startedTitle')}</Text><Text style={styles.assignedSubtitle}>{t('rides.startedSubtitle')}</Text></View></View>}
+      {hasCurrentRide && <>
+        <View style={styles.assignedCaptainRow}>
+          <View style={styles.assignedIdentity}><View style={styles.assignedAvatar}><CircleUserRound size={34} color={colors.primaryDark} /></View><View style={styles.assignedCaptainText}><Text style={styles.assignedCaptainName}>{captainName}</Text><Text style={styles.assignedRating}>★  —</Text></View></View>
+          <View style={styles.assignedVehicleBlock}><View style={styles.assignedVehicleHeading}><VehicleIcon kind={vehicleType ?? ride.kind} size={24} /><Text style={styles.assignedVehicleType}>{vehicleType ? t(`rides.${vehicleType}`) : t(`rides.${ride.kind}`)}</Text></View>{captainDetails?.vehiclePlateNumber ? <Text style={styles.assignedPlate}>{captainDetails.vehiclePlateNumber}</Text> : null}</View>
+        </View>
+        <View style={styles.assignedContact}>
+          <Pressable onPress={() => { void callCaptain(); }} accessibilityRole="button" accessibilityLabel="Call captain" accessibilityState={{ disabled: !captainDetails?.phone }} disabled={!captainDetails?.phone} style={[styles.assignedAction, styles.assignedCall, !captainDetails?.phone && styles.assignedCallDisabled]}><Phone color={colors.textOnPrimary} size={20} /><Text style={styles.assignedCallText}>{t('captain.call')}</Text></Pressable>
+          <Pressable onPress={() => { if (ride.id) onOpenChat(ride.id, captainName); }} accessibilityRole="button" accessibilityLabel="Message captain" accessibilityState={{ disabled: !ride.id }} disabled={!ride.id} style={[styles.assignedAction, styles.assignedMessage, !ride.id && styles.assignedCallDisabled]}><MessageCircle color={colors.primaryDark} size={20} /><Text style={styles.assignedMessageText}>{t('captain.message')}</Text>{unreadMessageCount > 0 && <View style={styles.messageUnreadBadge}><Text style={styles.messageUnreadBadgeText}>{unreadMessageCount > 9 ? '9+' : unreadMessageCount}</Text></View>}</Pressable>
+        </View>
+      </>}
       <View style={styles.assignedPickupRow}><View style={styles.assignedPickupDot} /><Text style={styles.assignedPickupText} numberOfLines={2}>{t('rides.pickup')} · {ride.pickup}</Text></View>
       <View style={styles.assignedPickupRow}><View style={[styles.assignedPickupDot, styles.assignedDropDot]} /><Text style={styles.assignedPickupText} numberOfLines={2}>{t('rides.drop')} · {ride.drop}</Text></View>
       {arrived && !!pickupPin && !inProgress && <View style={styles.pickupPinCard}><Text style={styles.pickupPinLabel}>{t('rides.pickupPinLabel')}</Text><Text style={styles.pickupPin}>{pickupPin}</Text><Text style={styles.pickupPinHint}>{t('rides.pickupPinHint')}</Text></View>}
@@ -2261,10 +2278,12 @@ const styles = StyleSheet.create({
   rideOptionList: { gap: 2 },
   rideOptionsExtras: { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1 },
   rideOptionsExtrasExpanded: { borderColor: colors.primary, gap: 6, paddingBottom: 8 },
-  paymentPreferenceToggle: { alignItems: 'center', backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, flex: 1, flexDirection: 'row', height: 48, justifyContent: 'space-around' },
+  paymentPreferenceToggle: { alignItems: 'center', flex: 1, flexDirection: 'row', gap: 10, minHeight: 54, paddingHorizontal: 14 },
   rideOptionsFixedActions: { backgroundColor: colors.bg, borderTopLeftRadius: radii.xl, borderTopRightRadius: radii.xl, bottom: 0, gap: 10, left: 0, paddingHorizontal: 16, paddingTop: 12, position: 'absolute', right: 0, zIndex: 8 },
-  bookingActionRow: { flexDirection: 'row', gap: 10 },
-  offersToggle: { alignItems: 'center', backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, flex: 1, flexDirection: 'row', height: 48, justifyContent: 'space-around' },
+  bookingActionRow: { alignItems: 'center', backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, flexDirection: 'row', ...shadows.card },
+  bookingActionDivider: { backgroundColor: colors.border, height: 32, width: 1 },
+  bookingActionSelected: { color: colors.primaryDark },
+  offersToggle: { alignItems: 'center', flex: 1, flexDirection: 'row', gap: 10, minHeight: 54, paddingHorizontal: 14 },
   fullScreenSheetOverlay: { backgroundColor: 'rgba(20, 31, 27, 0.58)', bottom: 0, justifyContent: 'flex-end', left: 0, position: 'absolute', right: 0, top: 0, zIndex: 30 },
   offersSheet: { backgroundColor: colors.bg, borderTopLeftRadius: radii.xl, borderTopRightRadius: radii.xl, gap: 16, minHeight: '54%', padding: 22 },
   modalActionSheet: { backgroundColor: colors.bg, borderTopLeftRadius: radii.xl, borderTopRightRadius: radii.xl, gap: 14, padding: 22 },
@@ -2296,7 +2315,7 @@ const styles = StyleSheet.create({
   offersToggleSelected: { backgroundColor: colors.primaryLight, borderColor: colors.primaryDark, borderWidth: 2 },
   couponTitle: { color: colors.textPrimary, fontFamily: fontFamilyBold, fontSize: fontSize.md }, couponCopy: { color: colors.textSecondary, fontFamily: fontFamilyMedium, fontSize: fontSize.sm }, noCoupons: { color: colors.textSecondary, fontFamily: fontFamilyMedium, fontSize: fontSize.md, paddingVertical: 28, textAlign: 'center' },
   rideOffersButton: { alignItems: 'center', alignSelf: 'stretch', justifyContent: 'center', paddingHorizontal: 16 },
-  rideOptionsExtra: { color: colors.textPrimary, fontFamily: fontFamilySemiBold, fontSize: fontSize.sm },
+  rideOptionsExtra: { color: colors.textPrimary, flex: 1, fontFamily: fontFamilySemiBold, fontSize: fontSize.sm },
   rideOptionsExtraChevron: { color: colors.textMuted, fontFamily: fontFamilySemiBold, fontSize: fontSize.lg },
   paymentPreferenceOptions: { gap: 3, paddingHorizontal: 8 },
   paymentPreferenceOption: { alignItems: 'center', borderColor: 'transparent', borderRadius: radii.md, borderWidth: 1, flexDirection: 'row', gap: 10, minHeight: 58, paddingHorizontal: 8, paddingVertical: 7 },
@@ -2588,8 +2607,11 @@ const styles = StyleSheet.create({
   assignedSafe: { flex: 1, backgroundColor: colors.primaryLight },
   assignedBack: { alignItems: 'center', backgroundColor: colors.surface, borderRadius: radii.pill, height: 46, justifyContent: 'center', left: 16, position: 'absolute', top: 18, width: 46 },
   assignedSheet: { backgroundColor: colors.bg, borderTopLeftRadius: radii.xl, borderTopRightRadius: radii.xl, left: 0, position: 'absolute', right: 0 },
-  assignedSheetContent: { gap: 13, padding: 16, paddingBottom: 22 },
-  bookingStatus: { color: colors.primary, fontFamily, fontSize: fontSize.sm, fontWeight: '800' },
+  assignedSheetContent: { gap: 12, paddingHorizontal: 10, paddingTop: 0, paddingBottom: 22 },
+  rideStatusHeader: { alignItems: 'center', flexDirection: 'row', gap: 12 },
+  rideStatusIcon: { alignItems: 'center', backgroundColor: colors.primaryLight, borderRadius: 24, height: 44, justifyContent: 'center', width: 44 },
+  rideStatusText: { flex: 1 },
+  bookingStatus: { color: colors.primaryDark, fontFamily: fontFamilyBold, fontSize: fontSize.md },
   nearbyRideNotice: { backgroundColor: colors.primaryLight, borderRadius: radii.md, gap: 4, padding: 12 },
   nearbyRideNoticeTitle: { color: colors.primaryDark, fontFamily, fontSize: fontSize.sm, fontWeight: '900' },
   nearbyRideNoticeText: { color: colors.textSecondary, fontFamily, fontSize: fontSize.sm, lineHeight: 19 },
@@ -2598,12 +2620,24 @@ const styles = StyleSheet.create({
   assignedSubtitle: { color: colors.textSecondary, fontFamily, fontSize: fontSize.sm, marginTop: 3 },
   etaBadge: { backgroundColor: colors.primaryLight, borderRadius: radii.pill, paddingHorizontal: 12, paddingVertical: 7 },
   etaBadgeText: { color: colors.primaryDark, fontFamily, fontSize: fontSize.sm, fontWeight: '800' },
-  assignedCaptainRow: { alignItems: 'center', backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, flexDirection: 'row', gap: 11, padding: 10 },
-  assignedCaptainText: { flex: 1 },
-  assignedVehicle: { color: colors.textSecondary, fontFamily, fontSize: fontSize.sm, marginTop: 2 },
-  assignedContact: { flexDirection: 'row', gap: 7 }, assignedCall: { alignItems: 'center', backgroundColor: colors.primaryLight, borderRadius: radii.pill, height: 38, justifyContent: 'center', width: 38 }, assignedCallDisabled: { opacity: 0.45 },
-  assignedCallText: { color: colors.primary, fontSize: 20 },
-  messageUnreadBadge: { alignItems: 'center', backgroundColor: colors.error, borderColor: colors.surface, borderRadius: 9, borderWidth: 1, justifyContent: 'center', minWidth: 17, paddingHorizontal: 3, position: 'absolute', right: -10, top: -8 },
+  assignedCaptainRow: { alignItems: 'center', backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.lg, borderWidth: 1, flexDirection: 'row', padding: 12 },
+  assignedIdentity: { alignItems: 'center', flex: 1.3, flexDirection: 'row', gap: 9, minWidth: 0 },
+  assignedAvatar: { alignItems: 'center', backgroundColor: colors.primaryLight, borderRadius: 24, height: 46, justifyContent: 'center', width: 46 },
+  assignedCaptainText: { flex: 1, minWidth: 0 },
+  assignedCaptainName: { color: colors.textPrimary, fontFamily: fontFamilyBold, fontSize: fontSize.md },
+  assignedRating: { color: colors.textSecondary, fontFamily: fontFamilySemiBold, fontSize: fontSize.sm, marginTop: 3 },
+  assignedVehicleBlock: { borderLeftColor: colors.border, borderLeftWidth: 1, flex: 1, marginLeft: 10, minWidth: 0, paddingLeft: 12 },
+  assignedVehicleHeading: { alignItems: 'center', flexDirection: 'row', gap: 5 },
+  assignedVehicleType: { color: colors.textPrimary, flexShrink: 1, fontFamily: fontFamilyBold, fontSize: fontSize.md },
+  assignedPlate: { color: colors.textPrimary, fontFamily: fontFamilyBold, fontSize: fontSize.md, marginTop: 4 },
+  assignedContact: { flexDirection: 'row', gap: 10 },
+  assignedAction: { alignItems: 'center', borderRadius: radii.md, flex: 1, flexDirection: 'row', gap: 8, justifyContent: 'center', minHeight: 48, paddingHorizontal: 8, position: 'relative' },
+  assignedCall: { backgroundColor: colors.primaryDark },
+  assignedMessage: { backgroundColor: colors.primaryLight },
+  assignedCallDisabled: { opacity: 0.45 },
+  assignedCallText: { color: colors.textOnPrimary, fontFamily: fontFamilyBold, fontSize: fontSize.md },
+  assignedMessageText: { color: colors.primaryDark, fontFamily: fontFamilyBold, fontSize: fontSize.md },
+  messageUnreadBadge: { alignItems: 'center', backgroundColor: colors.error, borderColor: colors.surface, borderRadius: 9, borderWidth: 1, justifyContent: 'center', minWidth: 17, paddingHorizontal: 3, position: 'absolute', right: 5, top: 4 },
   messageUnreadBadgeText: { color: colors.surface, fontFamily, fontSize: 10, fontWeight: '900', lineHeight: 15 },
   assignedPickupRow: { alignItems: 'flex-start', backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, flexDirection: 'row', gap: 9, paddingHorizontal: 12, paddingVertical: 11 },
   pickupPinCard: { alignItems: 'center', backgroundColor: colors.primaryLight, borderColor: colors.primary, borderRadius: radii.lg, borderWidth: 1, gap: 5, padding: 14 },

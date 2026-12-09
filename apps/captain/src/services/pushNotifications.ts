@@ -16,6 +16,7 @@ export const INCOMING_RIDE_NOTIFICATION_CHANNEL = 'incoming-ride-requests-v2';
 export const INCOMING_RIDE_NOTIFICATION_SOUND = 'incoming_ride_alert.mp3';
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+let reviewFcmListenerInstalled = false;
 
 /**
  * Must be installed once for the entire app, rather than by a ride screen.
@@ -33,6 +34,20 @@ export function configurePushNotifications() {
       shouldShowList: true,
     }),
   });
+  // FCM displays notification messages in the background; in the foreground
+  // it passes them to JS and the app displays the notification locally.
+  if (Platform.OS === 'android' && !reviewFcmListenerInstalled) {
+    try {
+      const Messaging = require('@react-native-firebase/messaging') as typeof import('@react-native-firebase/messaging');
+      Messaging.onMessage(Messaging.getMessaging(), (message) => {
+        const type = message.data?.type;
+        if (typeof type !== 'string' || !['captain_document_action_needed', 'captain_document_verified', 'captain_document_resubmitted', 'captain_account_ready'].includes(type)) return;
+        if (!message.notification?.title || !message.notification.body) return;
+        void Notifications.scheduleNotificationAsync({ content: { title: message.notification.title, body: message.notification.body, data: { type }, sound: 'default' }, trigger: null });
+      });
+      reviewFcmListenerInstalled = true;
+    } catch { /* Direct FCM is unavailable in this build. */ }
+  }
 }
 
 export function captainOfferNotificationFromData(data: unknown): CaptainOfferNotification | null {

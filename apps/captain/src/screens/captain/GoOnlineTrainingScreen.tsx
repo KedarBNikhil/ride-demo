@@ -1,3 +1,4 @@
+import { useRecordTrainingCompletion } from '../../services/captainTraining';
 import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { ImageBackground, Pressable, StyleSheet, Text, useWindowDimensions, View, type ImageSourcePropType } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
@@ -37,6 +38,7 @@ export function GoOnlineTrainingScreen({ onBack }: { onBack: () => void }) {
   const te = useAudioPlayer(require('../../../assets/training/go-online/te.mp3'), { updateInterval: 150 });
   const enStatus = useAudioPlayerStatus(en); const teStatus = useAudioPlayerStatus(te);
   const player = language === 'en' ? en : te; const status = language === 'en' ? enStatus : teStatus;
+  const recordCompletion = useRecordTrainingCompletion('go_online', Boolean(status.didJustFinish), t('captain.trainingSaveFailed'));
   const alive = useRef(true);
   const focused = useRef(false);
   const pausePlayers = useCallback(() => {
@@ -62,6 +64,7 @@ export function GoOnlineTrainingScreen({ onBack }: { onBack: () => void }) {
   const finishScrub = () => {
     const target = scrubValue.current; scrubValue.current = null;
     if (target === null) return;
+    if (target >= duration - 0.2) void recordCompletion();
     void player.seekTo(target).catch(() => undefined).finally(() => { if (alive.current) setScrubTime(null); });
   };
   const times = starts(language);
@@ -99,7 +102,7 @@ export function GoOnlineTrainingScreen({ onBack }: { onBack: () => void }) {
       </ImageBackground>
       <View style={styles.caption}><Text numberOfLines={2} adjustsFontSizeToFit style={[styles.captionTitle,{fontSize:frameWidth*0.032}]}>{captions[language][index][0]}</Text><Text numberOfLines={2} adjustsFontSizeToFit style={[styles.captionSubtitle,{fontSize:frameWidth*0.023}]}>{captions[language][index][1]}</Text></View>
     </View>}
-    progress={<View accessibilityRole="adjustable" accessibilityLabel={t('captain.trainingProgress')} accessibilityValue={{ min: 0, max: Math.round(duration), now: Math.round(time), text: `${clock(time)} / ${clock(duration)}` }} accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]} onAccessibilityAction={event => { const delta = event.nativeEvent.actionName === 'increment' ? 10 : -10; void player.seekTo(Math.max(0, Math.min(duration, time + delta))).catch(() => undefined); }} onLayout={event => { progressWidth.current = event.nativeEvent.layout.width; }} onStartShouldSetResponder={() => status.isLoaded && !switching} onMoveShouldSetResponder={() => status.isLoaded && !switching} onResponderGrant={event => seekFromX(event.nativeEvent.locationX)} onResponderMove={event => seekFromX(event.nativeEvent.locationX)} onResponderRelease={finishScrub} onResponderTerminate={() => { scrubValue.current = null; setScrubTime(null); }} style={styles.progressTouch}>
+    progress={<View accessibilityRole="adjustable" accessibilityLabel={t('captain.trainingProgress')} accessibilityValue={{ min: 0, max: Math.round(duration), now: Math.round(time), text: `${clock(time)} / ${clock(duration)}` }} accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]} onAccessibilityAction={event => { const delta = event.nativeEvent.actionName === 'increment' ? 10 : -10; if (time + delta >= duration - 0.2) void recordCompletion(); void player.seekTo(Math.max(0, Math.min(duration, time + delta))).catch(() => undefined); }} onLayout={event => { progressWidth.current = event.nativeEvent.layout.width; }} onStartShouldSetResponder={() => status.isLoaded && !switching} onMoveShouldSetResponder={() => status.isLoaded && !switching} onResponderGrant={event => seekFromX(event.nativeEvent.locationX)} onResponderMove={event => seekFromX(event.nativeEvent.locationX)} onResponderRelease={finishScrub} onResponderTerminate={() => { scrubValue.current = null; setScrubTime(null); }} style={styles.progressTouch}>
       <View style={styles.progressTrack}><View style={[styles.progressFill, { width: `${Math.max(0, Math.min(100, time / duration * 100))}%` }]} /><View style={[styles.progressThumb, { left: `${Math.max(0, Math.min(100, time / duration * 100))}%` }]} /></View>
     </View>}
     controls={<View style={styles.controls}><Pressable accessibilityRole="button" accessibilityLabel={status.playing ? t('captain.trainingPause') : t('captain.trainingPlay')} disabled={!status.isLoaded || switching} onPress={() => { void toggle(); }} style={styles.controlButton}><Text style={styles.controlText}>{status.playing ? t('captain.trainingPause') : t('captain.trainingPlay')}</Text></Pressable><Text style={styles.time}>{clock(time)} / {clock(duration)}</Text><Pressable accessibilityRole="button" onPress={() => { void player.seekTo(0).catch(() => undefined); }} style={styles.restart}><Text style={styles.restartText}>{t('captain.trainingRestart')}</Text></Pressable></View>}

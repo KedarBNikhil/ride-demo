@@ -344,6 +344,11 @@
   },
   "captain": {
     "incentives": { "title": "Bonus", "description": "See bonuses available to you by target period.", "daily": "Daily", "weekly": "Weekly", "monthly": "Monthly", "comingSoon": "Bonus campaigns coming soon", "comingSoonBody": "Your bonus campaigns will appear here when this feature is ready." },
+    "trainingRequiredMessage": "Complete the mandatory training videos to go online and start earning.",
+    "trainingCompleteAction": "Complete training",
+    "trainingChecking": "Checking training status…",
+    "trainingSaveFailed": "Could not save completion. Please check your connection and reach the end again.",
+    "trainingRideEarnings": "Complete a ride and understand earnings",
     "trainingVideos": "Training videos",
     "trainingGoOnline": "Go online and accept a ride",
     "trainingShowControls": "Show or hide video controls",

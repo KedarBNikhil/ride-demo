@@ -5,7 +5,7 @@ import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 import { LiveLocationMap, type LiveCoordinate } from '../../components/LiveLocationMap';
-import { PrimaryButton } from '../../components/PrimaryButton';
+import { MessageCircle, Navigation, Phone, X } from 'lucide-react-native';
 import { rideDispatchService, type CaptainRideRequest } from '../../services/rideDispatch';
 import { googleMapsService } from '../../services/googleMaps';
 import { decodeGooglePolyline } from '../../utils/polyline';
@@ -19,7 +19,7 @@ import { fitRouteInVisibleViewport, getVisibleMapPadding } from '../../utils/map
 
 const routeFallback: LiveCoordinate = { latitude: 15.4889, longitude: 78.4836 };
 
-export function ToPickupScreen({ request, arrived, onPrimaryAction, onBack, onOpenChat }: { request: CaptainRideRequest; arrived?: boolean; onPrimaryAction: () => void; onBack: () => void; onOpenChat: () => void }) {
+export function ToPickupScreen({ request, arrived, onPrimaryAction, onBack, onOpenChat, onCancel }: { request: CaptainRideRequest; arrived?: boolean; onPrimaryAction: () => void; onBack: () => void; onOpenChat: () => void; onCancel: () => void }) {
   const { t } = useTranslation();
   const { tabBarHeight } = useBottomTabBarMetrics();
   const mapRef = useRef<MapView>(null);
@@ -65,7 +65,7 @@ export function ToPickupScreen({ request, arrived, onPrimaryAction, onBack, onOp
 
   useEffect(() => {
     if (!mapReady || hasFramedRoute.current || (!location && storedRoute.length < 2)) return;
-    hasFramedRoute.current = fitRouteInVisibleViewport(mapRef.current, storedRoute.length > 1 ? storedRoute : [routeStart, request.pickup], getVisibleMapPadding({ top: 72, bottomSheetHeight: 260, bottomInset: tabBarHeight }));
+    hasFramedRoute.current = fitRouteInVisibleViewport(mapRef.current, storedRoute.length > 1 ? storedRoute : [routeStart, request.pickup], getVisibleMapPadding({ top: 72, bottomSheetHeight: 380, bottomInset: tabBarHeight }));
   }, [location, mapReady, request.pickup, routeStart, storedRoute, tabBarHeight]);
   useEffect(() => {
     let active = true;
@@ -86,15 +86,45 @@ export function ToPickupScreen({ request, arrived, onPrimaryAction, onBack, onOp
       <Polyline coordinates={storedRoute.length > 1 ? storedRoute : [routeStart, request.pickup]} strokeColor={colors.primary} strokeWidth={5} />
     </LiveLocationMap>
     <Pressable onPress={onBack} style={[styles.back, shadows.card]}><Text style={styles.backText}>‹</Text></Pressable>
-    <DraggableMapSheet bottom={tabBarHeight} collapsedHeight={250} style={shadows.card}>
-      <Text style={styles.eyebrow}>{t(arrived ? 'captain.startRideTitle' : 'captain.toPickup')}</Text><Text style={styles.name}>{request.customerName}</Text><Text style={styles.area}>{request.pickupArea}</Text>
-      <View style={styles.contact}>
-        <Pressable disabled={!canContactCustomer} onPress={() => { selectionHaptic(); callCustomer(); }} style={[styles.contactButton, !canContactCustomer && styles.contactDisabled]}><Text style={styles.contactText}>☎ {t('captain.call')}</Text></Pressable>
+    <DraggableMapSheet bottom={tabBarHeight} collapsedHeight={380} style={shadows.card}>
+      <Text style={styles.eyebrow}>{t(arrived ? 'captain.startRideTitle' : 'captain.toPickup')}</Text>
+      <Text style={styles.name}>{request.customerName}</Text>
+      <Text style={styles.area}>{request.pickupArea}</Text>
+      <View style={styles.actionRow}>
+        <Pressable accessibilityRole="button" accessibilityLabel={t('captain.call')} accessibilityState={{ disabled: !canContactCustomer }} disabled={!canContactCustomer} onPress={() => { selectionHaptic(); callCustomer(); }} style={[styles.actionTile, !canContactCustomer && styles.contactDisabled]}>
+          <Phone color={colors.primaryDark} size={25} strokeWidth={2.4} /><Text style={styles.actionLabel}>{t('captain.call')}</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={t('captain.message')} onPress={() => { selectionHaptic(); onOpenChat(); }} style={styles.actionTile}>
+          <MessageCircle color={colors.primaryDark} size={25} strokeWidth={2.4} /><Text style={styles.actionLabel}>{t('captain.message')}</Text>
+          {unreadMessageCount > 0 && <View style={styles.messageUnreadBadge}><Text style={styles.messageUnreadBadgeText}>{unreadMessageCount > 9 ? '9+' : unreadMessageCount}</Text></View>}
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={t('captain.navigate')} onPress={() => { selectionHaptic(); openGoogleMapsNavigation(request.pickup); }} style={styles.actionTile}>
+          <Navigation color={colors.primaryDark} size={25} strokeWidth={2.4} /><Text style={styles.actionLabel}>{t('captain.navigate').replace(/^⌖\s*/, '')}</Text>
+        </Pressable>
       </View>
-      <Pressable onPress={() => { selectionHaptic(); onOpenChat(); }} accessibilityRole="button" style={styles.chatButton}><Text accessible={false} style={styles.chatIcon}>💬</Text><Text style={styles.chatButtonText}>{t('captain.message')}</Text>{unreadMessageCount > 0 && <View style={styles.messageUnreadBadge}><Text style={styles.messageUnreadBadgeText}>{unreadMessageCount > 9 ? '9+' : unreadMessageCount}</Text></View>}</Pressable>
-      <PrimaryButton label={t('captain.navigate')} onPress={() => openGoogleMapsNavigation(request.pickup)} secondary />
-      <PrimaryButton label={t(arrived ? 'captain.startRideTitle' : 'captain.arrivedAtPickup')} onPress={onPrimaryAction} />
+      <View style={styles.primaryRow}>
+        {!arrived && <Pressable accessibilityRole="button" onPress={() => { selectionHaptic(); onCancel(); }} style={styles.cancelButton}><X color={colors.error} size={21} /><Text style={styles.cancelText}>{t('rides.cancelRide').replace(/^✕\s*/, '')}</Text></Pressable>}
+        <Pressable accessibilityRole="button" onPress={() => { selectionHaptic(); onPrimaryAction(); }} style={styles.arrivedButton}><Text style={styles.arrivedText}>{t(arrived ? 'captain.startRideTitle' : 'captain.arrivedAtPickup')}</Text></Pressable>
+      </View>
     </DraggableMapSheet>
   </SafeAreaView>;
 }
-const styles = StyleSheet.create({ safe: { backgroundColor: colors.bg, flex: 1 }, back: { alignItems: 'center', backgroundColor: colors.surface, borderRadius: radii.pill, height: 44, justifyContent: 'center', left: 16, position: 'absolute', top: 12, width: 44 }, backText: { color: colors.primary, fontSize: 32, lineHeight: 34 }, sheet: { backgroundColor: colors.surface, borderTopLeftRadius: radii.xl, borderTopRightRadius: radii.xl, gap: 6, left: 0, padding: 22, position: 'absolute', right: 0 }, eyebrow: { color: colors.primary, fontFamily, fontSize: fontSize.sm, fontWeight: '900', textTransform: 'uppercase' }, name: { color: colors.textPrimary, fontFamily, fontSize: fontSize['2xl'], fontWeight: '900' }, area: { color: colors.textSecondary, fontFamily, fontSize: fontSize.md }, contact: { flexDirection: 'row', gap: 10, marginVertical: 8 }, contactButton: { alignItems: 'center', backgroundColor: colors.primaryLight, borderRadius: radii.pill, flex: 1, minHeight: 44, justifyContent: 'center' }, contactDisabled: { opacity: 0.45 }, contactText: { color: colors.primary, fontFamily, fontSize: fontSize.sm, fontWeight: '800' }, chatButton: { alignItems: 'center', borderColor: colors.primary, borderRadius: radii.pill, borderWidth: 1, flexDirection: 'row', justifyContent: 'center', minHeight: 48, position: 'relative' }, chatIcon: { fontSize: fontSize.sm, marginRight: 6 }, chatButtonText: { color: colors.primary, fontFamily, fontSize: fontSize.sm, fontWeight: '800', paddingVertical: 4 }, messageUnreadBadge: { alignItems: 'center', backgroundColor: colors.error, borderColor: colors.surface, borderRadius: 9, borderWidth: 1, justifyContent: 'center', minWidth: 17, paddingHorizontal: 3, position: 'absolute', right: 14, top: 4 }, messageUnreadBadgeText: { color: colors.surface, fontFamily, fontSize: 10, fontWeight: '900', lineHeight: 15 } });
+const styles = StyleSheet.create({
+  safe: { backgroundColor: colors.bg, flex: 1 },
+  back: { alignItems: 'center', backgroundColor: colors.surface, borderRadius: radii.pill, height: 44, justifyContent: 'center', left: 16, position: 'absolute', top: 12, width: 44 },
+  backText: { color: colors.primary, fontSize: 32, lineHeight: 34 },
+  eyebrow: { color: colors.primary, fontFamily, fontSize: fontSize.sm, fontWeight: '900', textTransform: 'uppercase' },
+  name: { color: colors.textPrimary, fontFamily, fontSize: fontSize['2xl'], fontWeight: '900' },
+  area: { color: colors.textSecondary, fontFamily, fontSize: fontSize.md },
+  actionRow: { flexDirection: 'row', gap: 8, marginTop: 16 },
+  actionTile: { alignItems: 'center', backgroundColor: colors.primaryLight, borderColor: colors.primary, borderRadius: radii.md, borderWidth: 1, flex: 1, gap: 7, justifyContent: 'center', minHeight: 96, minWidth: 0, paddingHorizontal: 4, paddingVertical: 10, position: 'relative' },
+  actionLabel: { color: colors.primaryDark, fontFamily, fontSize: fontSize.xs, fontWeight: '800', textAlign: 'center' },
+  contactDisabled: { opacity: 0.45 },
+  primaryRow: { flexDirection: 'row', gap: 10, marginTop: 16 },
+  cancelButton: { alignItems: 'center', backgroundColor: colors.errorLight, borderColor: colors.error, borderRadius: radii.md, borderWidth: 1.5, flex: 1, flexDirection: 'row', gap: 4, justifyContent: 'center', minHeight: 58, minWidth: 0, paddingHorizontal: 6, paddingVertical: 8 },
+  cancelText: { color: colors.error, flexShrink: 1, fontFamily, fontSize: fontSize.sm, fontWeight: '800', textAlign: 'center' },
+  arrivedButton: { alignItems: 'center', backgroundColor: colors.primary, borderRadius: radii.md, flex: 1, justifyContent: 'center', minHeight: 58, minWidth: 0, paddingHorizontal: 8, paddingVertical: 8 },
+  arrivedText: { color: colors.textOnPrimary, fontFamily, fontSize: fontSize.sm, fontWeight: '900', textAlign: 'center' },
+  messageUnreadBadge: { alignItems: 'center', backgroundColor: colors.error, borderColor: colors.surface, borderRadius: 9, borderWidth: 1, justifyContent: 'center', minWidth: 17, paddingHorizontal: 3, position: 'absolute', right: 4, top: 4 },
+  messageUnreadBadgeText: { color: colors.surface, fontFamily, fontSize: 10, fontWeight: '900', lineHeight: 15 },
+});

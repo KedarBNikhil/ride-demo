@@ -235,6 +235,7 @@
     "book": "Book Ride",
     "searchingTitle": "Looking for nearby captains",
     "searchingSubtitle": "Please wait — we are contacting nearby captains.",
+    "captainCancelledSearchingAgain": "Previous captain cancelled the ride. Searching for another captain for your ride.",
     "searchingNearbyStatus": "Looking for nearby captains…",
     "searchingAreaStatus": "Checking captains in your area…",
     "searchingBestStatus": "Finding the best available captain…",

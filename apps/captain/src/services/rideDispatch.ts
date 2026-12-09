@@ -45,6 +45,7 @@ export type DispatchRide = {
   free_ride_sequence?: number | null;
   pricing_distance_meters?: number | null;
   customer_rating?: number | null;
+  cancellation_actor?: string | null;
   cancellation_reason_code?: string | null;
   cancellation_reason_detail?: string | null;
   cancellation_charge?: number | null;
@@ -572,6 +573,12 @@ export const rideDispatchService = {
   async approveFareQuote(rideId: string, accept: boolean) {
     const { data, error } = await requireClient().rpc('customer_approve_fare_quote', { p_ride_id: rideId, p_accept: accept });
     if (error || !data) throw error ?? new Error('Fare quote could not be updated');
+    return data as DispatchRide;
+  },
+
+  async cancelBeforePickup(rideId: string) {
+    const { data, error } = await requireClient().rpc('captain_cancel_before_pickup', { p_ride_id: rideId });
+    if (error || !data) throw error ?? new Error('Ride cancellation failed');
     return data as DispatchRide;
   },
 
