@@ -1,6 +1,7 @@
+import { HapticPressable as Pressable } from '../components/HapticPressable';
 import { useCustomerText, customerIssueText } from '../utils/customerText';
 import { useCallback, useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ScreenHeader } from '../components/ScreenShell';
 import { colors, fontFamily, fontSize, layout, radii, shadows } from '../theme';

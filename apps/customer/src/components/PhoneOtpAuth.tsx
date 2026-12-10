@@ -1,5 +1,6 @@
+import { HapticPressable as Pressable } from './HapticPressable';
 import React, { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import {StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 import { PrimaryButton } from './PrimaryButton';

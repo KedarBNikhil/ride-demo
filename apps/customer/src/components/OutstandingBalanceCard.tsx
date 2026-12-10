@@ -1,5 +1,6 @@
+import { HapticPressable as Pressable } from './HapticPressable';
 import React, { useEffect, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, StyleSheet, Text, TextInput, View } from 'react-native';
 import { PrimaryButton } from './PrimaryButton';
 import { rideDispatchService } from '../services/rideDispatch';
 import { formatFare } from '../utils/format';

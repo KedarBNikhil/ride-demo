@@ -1,5 +1,6 @@
+import { HapticPressable as Pressable } from './HapticPressable';
 import React, { createContext, useCallback, useContext, useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { colors, fontFamily, fontFamilyExtraBold, fontFamilySemiBold, fontSize, radii, shadows } from '../theme';
 

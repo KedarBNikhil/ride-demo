@@ -1,7 +1,7 @@
+import { HapticPressable as Pressable } from './HapticPressable';
 import React from 'react';
-import { Pressable, StyleSheet, Text, Animated } from 'react-native';
+import {StyleSheet, Text, Animated } from 'react-native';
 import { colors, radii, shadows, fontFamilyExtraBold, fontSize } from '../theme';
-import { selectionHaptic } from '../utils/haptics';
 
 type Props = {
   label: string;
@@ -30,7 +30,6 @@ export function PrimaryButton({
   };
   const handlePress = () => {
     if (disabled) return;
-    selectionHaptic();
     onPress();
   };
 

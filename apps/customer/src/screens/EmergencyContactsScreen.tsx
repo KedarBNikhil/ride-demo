@@ -1,5 +1,6 @@
+import { HapticPressable as Pressable } from '../components/HapticPressable';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Linking, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { useTranslation } from 'react-i18next';
 import * as Contacts from 'expo-contacts';
@@ -8,7 +9,6 @@ import { ScreenShell } from '../components/ScreenShell';
 import { useDialog } from '../components/ThemedDialog';
 import { emergencyContactsService, type EmergencyContact } from '../services/emergencyContacts';
 import { colors, fontFamily, fontSize, radii, shadows } from '../theme';
-import { selectionHaptic } from '../utils/haptics';
 
 type PermissionState = 'undetermined' | 'granted' | 'denied';
 type DeviceContact = { key: string; name: string; phone: string };
@@ -132,7 +132,6 @@ export function EmergencyContactsScreen({ onBack }: { onBack: () => void }) {
   };
 
   const toggleDeviceContact = (key: string) => {
-    selectionHaptic();
     setSelectedDeviceKeys((current) => current.includes(key) ? current.filter((item) => item !== key) : [...current, key]);
   };
 
@@ -241,7 +240,7 @@ export function EmergencyContactsScreen({ onBack }: { onBack: () => void }) {
               <Text style={styles.rowName} numberOfLines={1}>{contact.contactName}</Text>
               <Text style={styles.rowSub} numberOfLines={1}>{contact.phoneNumber}</Text>
             </View>
-            <Pressable accessibilityRole="button" accessibilityLabel={t('safety.remove')} onPress={() => { selectionHaptic(); confirmRemove(contact); }} style={styles.trashButton}>
+            <Pressable accessibilityRole="button" accessibilityLabel={t('safety.remove')} onPress={() => { confirmRemove(contact); }} style={styles.trashButton}>
               <Text style={styles.trashText}>🗑</Text>
             </Pressable>
           </View>
@@ -269,7 +268,7 @@ export function EmergencyContactsScreen({ onBack }: { onBack: () => void }) {
           <Text style={styles.cardTitle}>{t('safety.introTitle')}</Text>
           <Text style={styles.cardText}>{t('safety.intro')}</Text>
           <PrimaryButton label={t('safety.allow')} onPress={() => void requestAccess()} />
-          <Pressable accessibilityRole="button" onPress={() => { selectionHaptic(); setMode('overview'); }} style={styles.linkWrap}>
+          <Pressable accessibilityRole="button" onPress={() => { setMode('overview'); }} style={styles.linkWrap}>
             <Text style={styles.linkText}>{t('safety.manual')}</Text>
           </Pressable>
         </View>

@@ -1,5 +1,6 @@
+import { HapticPressable as Pressable } from '../components/HapticPressable';
 import React, { useCallback, useRef, useState } from 'react';
-import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, StyleSheet, Text, View } from 'react-native';
 import Constants from 'expo-constants';
 import { useFocusEffect } from '@react-navigation/native';
 import { useTranslation } from 'react-i18next';
@@ -10,7 +11,6 @@ import { useDialog } from '../components/ThemedDialog';
 import { rideDispatchService, type ReceivedRating } from '../services/rideDispatch';
 import { getCurrentProfile, type CurrentProfile } from '../services/currentProfile';
 import { deleteCurrentAccount } from '../services/accountDeletion';
-import { selectionHaptic } from '../utils/haptics';
 
 function displayPhoneNumber(phone: string | null | undefined) {
   if (!phone) return '—';
@@ -38,7 +38,7 @@ function LangChip({
   const scale = useRef(new Animated.Value(1)).current;
   return (
     <Pressable
-      onPress={() => { selectionHaptic(); onPress(value); }}
+      onPress={() => { onPress(value); }}
       style={({ pressed }) => pressed && styles.chipPressed}
       onPressIn={() =>
         Animated.spring(scale, { toValue: 0.96, useNativeDriver: true, speed: 50 }).start()
@@ -140,7 +140,7 @@ export function SettingsScreen({
   if (!profile) {
     return <ScreenShell back={onBack} title={t('screens.settings')}>
       <View style={styles.settingsGroup}>
-        <Pressable accessibilityRole="button" onPress={() => { selectionHaptic(); setLanguageOpen((open) => !open); }} style={({ pressed }) => [styles.settingsRow, pressed && styles.rowPressed]}>
+        <Pressable accessibilityRole="button" onPress={() => { setLanguageOpen((open) => !open); }} style={({ pressed }) => [styles.settingsRow, pressed && styles.rowPressed]}>
           <Text style={styles.settingsTitle}>{t('language.change')}</Text><Text style={styles.rowChevron}>{languageOpen ? '⌃' : '›'}</Text>
         </Pressable>
         {languageOpen && <View style={styles.languageRows}>

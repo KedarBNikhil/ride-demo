@@ -1,5 +1,6 @@
+import { HapticPressable as Pressable } from '../components/HapticPressable';
 import React, { useCallback, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
@@ -10,7 +11,6 @@ import { getCurrentProfile, type CurrentProfile } from '../services/currentProfi
 import { rideDispatchService, type DispatchRide, type ReceivedRating } from '../services/rideDispatch';
 import { deleteCurrentAccount, logoutCurrentDevice } from '../services/accountDeletion';
 import { useDialog } from '../components/ThemedDialog';
-import { selectionHaptic } from '../utils/haptics';
 import { useBottomTabBarMetrics } from '../utils/safeAreaLayout';
 import { getCustomerProfileSnapshot, setCustomerProfileSnapshot } from '../services/customerProfileSnapshot';
 
@@ -113,10 +113,10 @@ export function CustomerProfileScreen({ onHome, onBookings, onOffers, onHelp, on
         <MenuRow icon="help" title={t('profile.help')} onPress={onHelp} />
         <MenuRow icon="about" title={t('profile.about')} onPress={onAbout} />
       </MenuSection>
-      <Pressable accessibilityRole="button" disabled={deleting || loggingOut} onPress={() => { selectionHaptic(); void logout(); }} style={({ pressed }) => [styles.logoutRow, pressed && styles.rowPressed, loggingOut && styles.disabled]}>
+      <Pressable accessibilityRole="button" disabled={deleting || loggingOut} onPress={() => { void logout(); }} style={({ pressed }) => [styles.logoutRow, pressed && styles.rowPressed, loggingOut && styles.disabled]}>
         <Text style={styles.logoutText}>{loggingOut ? t('profile.loggingOut') : t('profile.logoutAction')}</Text>
       </Pressable>
-      <Pressable accessibilityRole="button" disabled={deleting || loggingOut} onPress={() => { selectionHaptic(); confirmDelete(); }} style={({ pressed }) => [styles.deleteRow, pressed && styles.deleteRowPressed, (deleting || loggingOut) && styles.disabled]}>
+      <Pressable accessibilityRole="button" disabled={deleting || loggingOut} onPress={() => { confirmDelete(); }} style={({ pressed }) => [styles.deleteRow, pressed && styles.deleteRowPressed, (deleting || loggingOut) && styles.disabled]}>
         <Text style={styles.deleteText}>{deleting ? t('login.pleaseWait') : t('profile.deleteAccountAction')}</Text>
       </Pressable>
     </ScrollView>
@@ -135,7 +135,7 @@ function MenuSection({ title, children }: { title: string; children: React.React
 type ProfileMenuIconKind = 'history' | 'gift' | 'bookmark' | 'safety' | 'language' | 'notification' | 'about' | 'help';
 
 function MenuRow({ icon, title, subtitle, onPress }: { icon: ProfileMenuIconKind; title: string; subtitle?: string; onPress: () => void }) {
-  return <Pressable accessibilityRole="button" onPress={() => { selectionHaptic(); onPress(); }} style={({ pressed }) => [styles.menuRow, pressed && styles.rowPressed]}>
+  return <Pressable accessibilityRole="button" onPress={() => { onPress(); }} style={({ pressed }) => [styles.menuRow, pressed && styles.rowPressed]}>
     <ProfileMenuIcon kind={icon} /><View style={styles.rowCopy}><Text style={styles.rowTitle}>{title}</Text>{subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}</View><ChevronRight color={colors.textMuted} size={22} strokeWidth={2} />
   </Pressable>;
 }

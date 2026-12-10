@@ -48,31 +48,38 @@ export function CaptainAppNavigator() {
   }, []);
   useEffect(() => {
     let mounted = true;
+    let generation = 0;
     const resolve = async () => {
+      const current = ++generation;
       setAccountRestoreFailed(false);
       try {
         const account = await captainOnboardingService.resolveAuthenticatedAccount();
-        if (!mounted) return;
+        if (!mounted || current !== generation) return;
         setProfile(account.profile); setAccountStatus(account.status); setOnboardingRoute(account.onboardingRoute);
       } catch {
         // A valid persisted session can briefly fail profile restoration during
         // an OTA cold start or a transient network failure. Do not present that
         // Captain as logged out; only a missing session may enter sign-up.
         const { data: { session } } = supabase ? await supabase.auth.getSession() : { data: { session: null } };
-        if (mounted) {
+        if (mounted && current === generation) {
           if (session) setAccountRestoreFailed(true);
           else { setAccountStatus('unauthenticated'); setOnboardingRoute('signup'); }
         }
-      } finally { if (mounted) setAccountReady(true); }
+      } finally { if (mounted && current === generation) setAccountReady(true); }
     };
     void resolve();
     if (!supabase) return () => { mounted = false; };
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (!mounted) return;
-      if (!session || event === 'SIGNED_OUT') { setAccountStatus('unauthenticated'); setOnboardingRoute('signup'); setAccountReady(true); return; }
-      setAccountReady(false); void resolve();
+      if (!session || event === 'SIGNED_OUT') { generation += 1; setCaptainOnline(false); setAccountRestoreFailed(false); setAccountStatus('unauthenticated'); setOnboardingRoute('signup'); setAccountReady(true); return; }
+      // INITIAL_SESSION is covered by the initial resolve. Refreshing an
+      // existing token does not change the Captain's account or navigation.
+      if (event === 'INITIAL_SESSION' || event === 'TOKEN_REFRESHED') return;
+      setAccountReady(false);
+      const scheduled = ++generation;
+      setTimeout(() => { if (mounted && scheduled === generation) void resolve(); }, 0);
     });
-    return () => { mounted = false; subscription.unsubscribe(); };
+    return () => { mounted = false; generation += 1; subscription.unsubscribe(); };
   }, [accountReloadRequest]);
   useEffect(() => {
     if (accountStatus === 'approved') void rideDispatchService.getCaptainAvailability().then(setCaptainOnline).catch(() => setCaptainOnline(false));

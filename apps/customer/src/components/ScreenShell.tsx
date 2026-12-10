@@ -1,8 +1,8 @@
+import { HapticPressable as Pressable } from './HapticPressable';
 import React from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,

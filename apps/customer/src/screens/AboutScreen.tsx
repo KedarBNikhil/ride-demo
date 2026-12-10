@@ -1,6 +1,7 @@
+import { HapticPressable as Pressable } from '../components/HapticPressable';
 import { useCustomerText } from '../utils/customerText';
 import React from 'react';
-import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Linking, StyleSheet, Text, View } from 'react-native';
 import { ScreenShell } from '../components/ScreenShell';
 import { useDialog } from '../components/ThemedDialog';
 import { LEGAL_URLS } from '../legal/legalUrls';

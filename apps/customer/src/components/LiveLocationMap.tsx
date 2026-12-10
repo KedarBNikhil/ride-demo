@@ -1,5 +1,6 @@
+import { HapticPressable as Pressable } from './HapticPressable';
 import React, { useEffect, useRef, useState } from 'react';
-import { LayoutAnimation, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { LayoutAnimation, Platform, StyleSheet, Text, View } from 'react-native';
 import Constants from 'expo-constants';
 import MapView, { Marker, PROVIDER_GOOGLE, Region } from 'react-native-maps';
 import { colors } from '../theme';

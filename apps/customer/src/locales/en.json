@@ -256,6 +256,7 @@
     "noCaptainAssigned": "No captain was assigned for this ride.",
     "ratingGiven": "Rating given",
     "notRatedYet": "Not rated yet",
+    "activeRide": "Active ride",
     "statusrequested": "Ride requested",
     "statussearching": "Finding a captain",
     "statusaccepted": "Captain is on the way",

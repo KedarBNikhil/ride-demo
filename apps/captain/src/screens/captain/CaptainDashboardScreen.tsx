@@ -32,6 +32,7 @@ export function CaptainDashboardScreen({ completedRideId, onCreditHandled, onlin
   const [outsideServiceArea, setOutsideServiceArea] = useState(false);
   const outsideTransition = useRef(false);
   const availabilitySequence = useRef(0);
+  const goingOffline = useRef(false);
   const [trainingComplete, setTrainingComplete] = useState<boolean | null>(null);
   useFocusEffect(useCallback(() => { let active = true; void getTrainingCompletion().then(rows => { if (active) setTrainingComplete(rows.length === 3); }).catch(() => { if (active) setTrainingComplete(null); }); return () => { active = false; }; }, []));
   useEffect(() => { if (trainingComplete === false && online) onToggle(); }, [trainingComplete, online, onToggle]);
@@ -99,12 +100,13 @@ export function CaptainDashboardScreen({ completedRideId, onCreditHandled, onlin
     return freshLocationRequest.current;
   };
   const publishAvailability = (position: Location.LocationObject) => {
+    if (goingOffline.current) return;
     const coordinate = { latitude: position.coords.latitude, longitude: position.coords.longitude };
     setLocation(coordinate);
     setLocationUnavailable(false);
     const sequence = ++availabilitySequence.current;
     void isInsideServiceArea(coordinate).then(async (inside) => {
-      if (sequence !== availabilitySequence.current) return;
+      if (sequence !== availabilitySequence.current || goingOffline.current) return;
       if (!inside) {
         setOutsideServiceArea(true);
         await rideDispatchService.setCaptainAvailability(false, coordinate);
@@ -152,7 +154,7 @@ export function CaptainDashboardScreen({ completedRideId, onCreditHandled, onlin
   useEffect(() => { if (!online) return; return rideDispatchService.subscribeToCaptainOffers(onRequest); }, [online, onRequest, requestCycle]);
   useEffect(() => {
     if (!online) return;
-    const refreshAvailability = () => { if (location) void rideDispatchService.setCaptainAvailability(true, location).catch(() => setAvailabilityError(true)); };
+    const refreshAvailability = () => { if (location && !goingOffline.current) void rideDispatchService.setCaptainAvailability(true, location).catch(() => setAvailabilityError(true)); };
     const timer = setInterval(refreshAvailability, 60_000);
     return () => clearInterval(timer);
   }, [location, online]);
@@ -163,6 +165,8 @@ export function CaptainDashboardScreen({ completedRideId, onCreditHandled, onlin
     setOutsideServiceArea(false);
     try {
       if (online) {
+        goingOffline.current = true;
+        availabilitySequence.current += 1;
         await rideDispatchService.setCaptainAvailability(false);
       } else {
         const existing = await Location.getForegroundPermissionsAsync();
@@ -174,11 +178,13 @@ export function CaptainDashboardScreen({ completedRideId, onCreditHandled, onlin
         setLocation(coordinate);
         if (!(await isInsideServiceArea(coordinate))) { setOutsideServiceArea(true); return; }
         outsideTransition.current = false;
+        goingOffline.current = false;
         await rideDispatchService.setCaptainAvailability(true, coordinate);
         if (!(await rideDispatchService.getCaptainAvailability())) { setOutsideServiceArea(true); return; }
       }
       onToggle();
     } catch {
+      goingOffline.current = false;
       setAvailabilityError(true);
     } finally {
       setAvailabilitySaving(false);

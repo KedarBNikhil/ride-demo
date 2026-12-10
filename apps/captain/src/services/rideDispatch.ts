@@ -2,6 +2,7 @@ import type { RealtimeChannel } from '@supabase/supabase-js';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import type { Coordinate, RideKind } from '../types/ride';
+import { createAvailabilityQueue } from './availabilityQueue';
 
 let rideSubscriptionSequence = 0;
 const pickupOtpRequests = new Map<string, Promise<string | null>>();
@@ -259,6 +260,9 @@ type CaptainOfferRow = {
   } | null;
 };
 
+// Keep a late location heartbeat from overtaking an explicit offline request.
+const enqueueAvailabilityUpdate = createAvailabilityQueue();
+
 export const rideDispatchService = {
   isEnabled: isSupabaseConfigured,
 
@@ -515,12 +519,18 @@ export const rideDispatchService = {
   },
 
   async setCaptainAvailability(isOnline: boolean, location?: Coordinate | null) {
-    const { error } = await requireClient().rpc('captain_set_availability', {
-      p_is_online: isOnline,
-      p_latitude: location?.latitude ?? null,
-      p_longitude: location?.longitude ?? null,
+    await enqueueAvailabilityUpdate(async () => {
+      const client = requireClient();
+      const { data: { session }, error: sessionError } = await client.auth.getSession();
+      if (sessionError) throw sessionError;
+      if (!session?.access_token) throw new Error('AUTHENTICATION_REQUIRED');
+      const { error } = await client.rpc('captain_set_availability', {
+        p_is_online: isOnline,
+        p_latitude: location?.latitude ?? null,
+        p_longitude: location?.longitude ?? null,
+      });
+      if (error) throw error;
     });
-    if (error) throw error;
   },
   async getCaptainAvailability() {
     const captainId = await currentUserId();

@@ -1,4 +1,5 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { HapticPressable as Pressable } from './HapticPressable';
+import {StyleSheet, Text, View } from 'react-native';
 
 export function ProductionConfigurationErrorScreen({ onRetry }: { onRetry: () => void }) {
   return <View style={styles.container}><Text style={styles.title}>Configuration error</Text><Text style={styles.message}>Sawaari could not start because required production configuration is unavailable. Please update or reinstall the app.</Text><Pressable accessibilityRole="button" onPress={onRetry} style={styles.button}><Text style={styles.buttonText}>Retry</Text></Pressable></View>;

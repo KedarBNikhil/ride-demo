@@ -1,3 +1,5 @@
+import { selectionHaptic } from '../utils/haptics';
+import { HapticPressable as Pressable } from '../components/HapticPressable';
 import { isInsideServiceArea } from '../services/serviceArea';
 import { useCustomerText } from '../utils/customerText';
 import * as Location from 'expo-location';
@@ -14,7 +16,6 @@ import {
   Linking,
   Modal,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -52,7 +53,6 @@ import { formatFare, formatNumber, formatOtp } from '../utils/format';
 import { defaultRideHistoryFilter, filterAndSortRideHistory, type RideHistoryFilter } from '../utils/rideHistory';
 import { RideHistoryFilterControl } from '../components/RideHistoryFilter';
 import { colors, radii, shadows, fontFamily, fontFamilyBold, fontFamilyExtraBold, fontFamilyMedium, fontFamilySemiBold, fontSize } from '../theme';
-import { selectionHaptic } from '../utils/haptics';
 import { useBottomTabBarMetrics } from '../utils/safeAreaLayout';
 import { centerCoordinateInVisibleViewport, fitRouteInVisibleViewport, getVisibleMapPadding, HOME_LOCATION_DELTA, isValidMapCoordinate } from '../utils/mapCamera';
 import { DraggableMapSheet } from '../components/DraggableMapSheet';
@@ -217,10 +217,9 @@ export function CustomerLoginScreen({
   const { t } = useTranslation();
   const dialog = useDialog();
   const chooseLanguage = () => {
-    selectionHaptic();
     dialog({ title: t('language.choose'), buttons: [
-      { text: t('language.english'), onPress: () => { selectionHaptic(); onLanguageChange('en'); } },
-      { text: t('language.telugu'), onPress: () => { selectionHaptic(); onLanguageChange('te'); } },
+      { text: t('language.english'), onPress: () => { onLanguageChange('en'); } },
+      { text: t('language.telugu'), onPress: () => { onLanguageChange('te'); } },
     ] });
   };
   return <PhoneOtpAuth customerLoginLayout languageLabel={language === 'te' ? 'తె' : 'EN'} onLanguagePress={chooseLanguage} title={t('login.customerLoginTitle')} subtitle={t('login.customerLoginSubtitle')} emoji="" onBack={onBack} onSendOtp={async (phone) => {
@@ -263,12 +262,11 @@ export function CustomerAuthChoiceScreen({ onLogin, onSignup, language, onLangua
   const [artworkPage, setArtworkPage] = useState(0);
   const artworkHeight = Math.min(360, Math.max(280, height * 0.4));
   const chooseLanguage = () => {
-    selectionHaptic();
     dialog({
     title: t('language.choose'),
     buttons: [
-      { text: t('language.english'), onPress: () => { selectionHaptic(); onLanguageChange('en'); } },
-      { text: t('language.telugu'), onPress: () => { selectionHaptic(); onLanguageChange('te'); } },
+      { text: t('language.english'), onPress: () => { onLanguageChange('en'); } },
+      { text: t('language.telugu'), onPress: () => { onLanguageChange('te'); } },
     ],
     });
   };
@@ -276,7 +274,7 @@ export function CustomerAuthChoiceScreen({ onLogin, onSignup, language, onLangua
     const nextPage = Math.round(offsetX / width);
     if (nextPage !== artworkPage) {
       selectionHaptic();
-      setArtworkPage(nextPage);
+        setArtworkPage(nextPage);
     }
   };
 
@@ -305,8 +303,8 @@ export function CustomerAuthChoiceScreen({ onLogin, onSignup, language, onLangua
       <View style={styles.authChoiceCopy}>
         <Text style={styles.authChoiceTitle}>{t('authChoice.welcome')}</Text>
         <Text style={styles.authChoiceHelp}>{t('authChoice.subtitle')}</Text>
-        <Pressable accessibilityRole="button" onPress={() => { selectionHaptic(); onLogin(); }} style={styles.authChoicePrimaryButton}><Text style={styles.authChoicePrimaryButtonText}>{t('authChoice.login')}</Text></Pressable>
-        <Pressable accessibilityRole="button" onPress={() => { selectionHaptic(); onSignup(); }} style={styles.authChoiceSecondaryButton}><Text style={styles.authChoiceSecondaryButtonText}>{t('authChoice.signup')}</Text></Pressable>
+        <Pressable accessibilityRole="button" onPress={() => { onLogin(); }} style={styles.authChoicePrimaryButton}><Text style={styles.authChoicePrimaryButtonText}>{t('authChoice.login')}</Text></Pressable>
+        <Pressable accessibilityRole="button" onPress={() => { onSignup(); }} style={styles.authChoiceSecondaryButton}><Text style={styles.authChoiceSecondaryButtonText}>{t('authChoice.signup')}</Text></Pressable>
         <Text style={styles.authChoiceLegal}>{t('authChoice.legal')}</Text>
       </View>
     </View>
@@ -325,10 +323,9 @@ export function CustomerSignupScreen({ onComplete, onBack, language, onLanguageC
   };
 
   const chooseLanguage = () => {
-    selectionHaptic();
     dialog({ title: t('language.choose'), buttons: [
-      { text: t('language.english'), onPress: () => { selectionHaptic(); onLanguageChange('en'); } },
-      { text: t('language.telugu'), onPress: () => { selectionHaptic(); onLanguageChange('te'); } },
+      { text: t('language.english'), onPress: () => { onLanguageChange('en'); } },
+      { text: t('language.telugu'), onPress: () => { onLanguageChange('te'); } },
     ] });
   };
   const details = <View style={styles.signupDetails}>
@@ -338,7 +335,7 @@ export function CustomerSignupScreen({ onComplete, onBack, language, onLanguageC
     <View style={styles.signupPhoneRow}><View accessibilityLabel="Country code +91" style={styles.signupCountryCode}><Text style={styles.signupCountryCodeText}>+91</Text></View><TextInput value={phone} onChangeText={(next) => setPhone(next.replace(/\D/g, '').slice(0, 10))} keyboardType="phone-pad" placeholder={t('login.yourPhonePlaceholder')} placeholderTextColor={colors.textMuted} style={styles.signupPhoneInput} /></View>
     <Text style={styles.signupLabel}>{t('login.addressLabel')} <Text style={styles.signupOptional}>({t('login.optional')})</Text></Text>
     <TextInput value={address} onChangeText={setAddress} placeholder={t('login.addressPlaceholder')} placeholderTextColor={colors.textMuted} style={styles.signupInput} />
-    <View style={styles.addressTypes}>{(['home', 'work'] as const).map((type) => <Pressable key={type} onPress={() => { selectionHaptic(); setAddressType(type); }} style={[styles.addressType, addressType === type && styles.addressTypeActive]}><Text style={[styles.addressTypeText, addressType === type && styles.addressTypeTextActive]}>{type === 'home' ? t('home.home') : t('home.work')}</Text></Pressable>)}</View>
+    <View style={styles.addressTypes}>{(['home', 'work'] as const).map((type) => <Pressable key={type} onPress={() => { setAddressType(type); }} style={[styles.addressType, addressType === type && styles.addressTypeActive]}><Text style={[styles.addressTypeText, addressType === type && styles.addressTypeTextActive]}>{type === 'home' ? t('home.home') : t('home.work')}</Text></Pressable>)}</View>
   </View>;
   return <PhoneOtpAuth customerSignupLayout languageLabel={language === 'te' ? 'తె' : 'EN'} onLanguagePress={chooseLanguage} title={t('login.signupTitle')} subtitle={t('login.signupSubtitle')} emoji="" phoneStepLabel="" onBack={onBack} initialPhone={phone} phoneStepContent={details} canSendOtp={Boolean(name.trim() && validPhone())} onSendOtp={async (value) => {
     setPhone(value);
@@ -560,19 +557,19 @@ export function CustomerHomeScreen({
       <Reanimated.View style={[styles.homeSheet, { bottom: tabBarHeight, height: sheetHeight }, sheetAnimatedStyle, shadows.card, styles.homeSheetLayer]}>
         <GestureDetector gesture={Gesture.Simultaneous(sheetPanGesture, sheetScrollGesture)}>
           <View collapsable={false} style={styles.homeSheetGestureArea}>
-            <Pressable onPress={() => { selectionHaptic(); setSheet(!sheetExpanded); }} style={styles.sheetHandleArea} accessibilityRole="button" accessibilityLabel={t('home.toggleSheet')}>
+            <Pressable onPress={() => { setSheet(!sheetExpanded); }} style={styles.sheetHandleArea} accessibilityRole="button" accessibilityLabel={t('home.toggleSheet')}>
               <View style={styles.homeSheetHandle} />
             </Pressable>
             <Reanimated.ScrollView contentContainerStyle={styles.homeSheetContent} onScroll={sheetScrollHandler} scrollEventThrottle={16} showsVerticalScrollIndicator={false} style={styles.homeSheetScroll}>
               <View style={styles.homeSheetDynamicContent}>
-                <Pressable onPress={() => { selectionHaptic(); startBooking(); }} accessibilityRole="button" style={styles.destinationAction}>
+                <Pressable onPress={() => { startBooking(); }} accessibilityRole="button" style={styles.destinationAction}>
                   <View style={styles.destinationTextWrap}><Text style={styles.destinationLabel}>{t('home.whereTo')}</Text><Text style={styles.destinationSub}>{t('home.whereToHint')}</Text></View>
                 </Pressable>
                 <PromotionOfferCard promotion={promotion} t={t} strip />
-                <View style={styles.recentDestinations}><Text style={styles.homeSectionTitle}>{t('home.recentDestinations')}</Text>{recentDestinations.length ? recentDestinations.map((recent) => { const coordinate = { latitude: Number(recent.drop_latitude), longitude: Number(recent.drop_longitude) }; const saved = savedAddresses.some((item) => Math.abs(item.latitude - coordinate.latitude) < 0.0001 && Math.abs(item.longitude - coordinate.longitude) < 0.0001); return <RecentDestination key={recent.id} ride={recent} saved={saved} onPress={() => { selectionHaptic(); const pickup = userLocation ? (cachedAddress || t('location.gpsDefault')) : undefined; onChooseDestination(recent.drop_address, coordinate, pickup, userLocation ?? undefined); }} onSave={() => onSaveDestination(recent.drop_address, coordinate)} />; }) : <Text style={styles.recentDestinationsEmpty}>{t('home.recentDestinationsEmpty')}</Text>}</View>
+                <View style={styles.recentDestinations}><Text style={styles.homeSectionTitle}>{t('home.recentDestinations')}</Text>{recentDestinations.length ? recentDestinations.map((recent) => { const coordinate = { latitude: Number(recent.drop_latitude), longitude: Number(recent.drop_longitude) }; const saved = savedAddresses.some((item) => Math.abs(item.latitude - coordinate.latitude) < 0.0001 && Math.abs(item.longitude - coordinate.longitude) < 0.0001); return <RecentDestination key={recent.id} ride={recent} saved={saved} onPress={() => { const pickup = userLocation ? (cachedAddress || t('location.gpsDefault')) : undefined; onChooseDestination(recent.drop_address, coordinate, pickup, userLocation ?? undefined); }} onSave={() => onSaveDestination(recent.drop_address, coordinate)} />; }) : <Text style={styles.recentDestinationsEmpty}>{t('home.recentDestinationsEmpty')}</Text>}</View>
                 <View style={styles.homeExpandedOnly}>
                   <View style={styles.sectionHeading}><Text style={styles.homeSectionTitle}>{t('home.nearby')}</Text><Text style={styles.homeSectionLink} onPress={() => { selectionHaptic(); handlePickLocation('drop'); }}>{t('home.seeAll')}</Text></View>
-                  <View style={styles.landmarkRow}>{landmarks.map((landmark) => <Pressable key={landmark.label} accessibilityRole="button" onPress={() => { if (!landmark.place) return; selectionHaptic(); onChooseDestination(landmark.place.label); }} style={styles.landmarkCard}><Text style={styles.landmarkIcon}>{landmark.icon}</Text><Text style={styles.landmarkText} numberOfLines={2}>{landmark.label}</Text></Pressable>)}</View>
+                  <View style={styles.landmarkRow}>{landmarks.map((landmark) => <Pressable key={landmark.label} accessibilityRole="button" onPress={() => { if (!landmark.place) return; onChooseDestination(landmark.place.label); }} style={styles.landmarkCard}><Text style={styles.landmarkIcon}>{landmark.icon}</Text><Text style={styles.landmarkText} numberOfLines={2}>{landmark.label}</Text></Pressable>)}</View>
                 </View>
               </View>
               <View pointerEvents="none" style={styles.homeSheetBrandWallpaper}>
@@ -583,7 +580,7 @@ export function CustomerHomeScreen({
         </GestureDetector>
       </Reanimated.View>
       <Reanimated.View style={[styles.mapRecenterButton, { bottom: sheetHeight + tabBarHeight + 12 }, mapRecenterFloatStyle]}>
-        <MapGpsButton accessibilityLabel={t('home.recenter')} onPress={() => { selectionHaptic(); void centerOnLocation(); }} />
+        <MapGpsButton accessibilityLabel={t('home.recenter')} onPress={() => { void centerOnLocation(); }} />
       </Reanimated.View>
       <CustomerTabBar active="home" onHome={() => undefined} onBookings={onBookings} onProfile={onProfile} />
       {ratingPrompt && <CaptainRatingSheet rideId={ratingPrompt.rideId} captainName={ratingPrompt.captainName} onDismiss={onDismissRating} onSkip={onSkipRating} />}
@@ -615,7 +612,7 @@ function CaptainRatingSheet({ rideId, captainName, onDismiss, onSkip }: { rideId
     <View style={[styles.ratingSheet, { paddingBottom: Math.max(32, bottom + 20) }]}>
       <View style={styles.modalSheetHandle} /><Pressable accessibilityRole="button" accessibilityLabel="Close rating" disabled={saving || skipping} hitSlop={12} onPress={() => { void skip(); }} style={styles.ratingClose}><Text style={styles.ratingCloseText}>×</Text></Pressable>
       <Text style={styles.ratingTitle}>{t('rides.rateCaptainTitle')}</Text><Text style={styles.ratingSubtitle}>{t('rides.rateCaptainSubtitle', { captain: captainName })}</Text>
-      <View accessibilityRole="radiogroup" style={styles.ratingStars}>{[1, 2, 3, 4, 5].map((value) => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ selected: rating === value }} onPress={() => { selectionHaptic(); setRating(value); setError(''); }} hitSlop={6}><Text style={[styles.ratingStar, value <= rating && styles.ratingStarSelected]}>★</Text></Pressable>)}</View>
+      <View accessibilityRole="radiogroup" style={styles.ratingStars}>{[1, 2, 3, 4, 5].map((value) => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ selected: rating === value }} onPress={() => { setRating(value); setError(''); }} hitSlop={6}><Text style={[styles.ratingStar, value <= rating && styles.ratingStarSelected]}>★</Text></Pressable>)}</View>
       {!!error && <Text style={styles.ratingError}>{error}</Text>}<PrimaryButton label={saving ? t('login.pleaseWait') : t('rides.submitRating')} onPress={() => { void submit(); }} disabled={saving || skipping} /><Pressable accessibilityRole="button" disabled={saving || skipping} onPress={() => { void skip(); }} style={styles.ratingSkip}><Text style={styles.ratingSkipText}>{skipping ? t('login.pleaseWait') : t('rides.skipRating')}</Text></Pressable>
     </View>
   </View></Modal>;
@@ -623,7 +620,7 @@ function CaptainRatingSheet({ rideId, captainName, onDismiss, onSkip }: { rideId
 
 function RecentDestination({ ride, saved, onPress, onSave }: { ride: DispatchRide; saved: boolean; onPress: () => void; onSave: () => void }) {
   const [name, ...address] = ride.drop_address.split(',').map((part) => part.trim()).filter(Boolean);
-  return <View style={styles.recentDestination}><Pressable accessibilityRole="button" onPress={onPress} style={styles.recentDestinationMain}><Text style={styles.recentDestinationIcon}>↺</Text><View style={styles.recentDestinationText}><Text style={styles.recentDestinationName} numberOfLines={1}>{name || ride.drop_address}</Text>{address.length > 0 && <Text style={styles.recentDestinationAddress} numberOfLines={2}>{address.join(', ')}</Text>}</View></Pressable><Pressable accessibilityRole="button" accessibilityLabel={saved ? 'Saved address' : 'Save address'} onPress={() => { selectionHaptic(); onSave(); }} hitSlop={10} style={styles.recentBookmark}><Text style={[styles.recentBookmarkText, saved && styles.recentBookmarkSaved]}>{saved ? '♥' : '♡'}</Text></Pressable></View>;
+  return <View style={styles.recentDestination}><Pressable accessibilityRole="button" onPress={onPress} style={styles.recentDestinationMain}><Text style={styles.recentDestinationIcon}>↺</Text><View style={styles.recentDestinationText}><Text style={styles.recentDestinationName} numberOfLines={1}>{name || ride.drop_address}</Text>{address.length > 0 && <Text style={styles.recentDestinationAddress} numberOfLines={2}>{address.join(', ')}</Text>}</View></Pressable><Pressable accessibilityRole="button" accessibilityLabel={saved ? 'Saved address' : 'Save address'} onPress={() => { onSave(); }} hitSlop={10} style={styles.recentBookmark}><Text style={[styles.recentBookmarkText, saved && styles.recentBookmarkSaved]}>{saved ? '♥' : '♡'}</Text></Pressable></View>;
 }
 
 type CustomerTabIconKind = 'home' | 'rides' | 'account';
@@ -637,7 +634,7 @@ function CustomerTabIcon({ kind, active = false }: { kind: CustomerTabIconKind; 
 }
 
 function HomeTab({ kind, label, active, onPress }: { kind: CustomerTabIconKind; label: string; active?: boolean; onPress?: () => void }) {
-  return <Pressable disabled={!onPress} onPress={() => { if (onPress) { selectionHaptic(); onPress(); } }} accessibilityRole="button" accessibilityState={{ selected: active }} style={styles.homeTab}><CustomerTabIcon kind={kind} active={active} /><Text style={[styles.homeTabLabel, active && styles.homeTabLabelActive]} numberOfLines={1}>{label}</Text></Pressable>;
+  return <Pressable disabled={!onPress} onPress={() => { if (onPress) { onPress(); } }} accessibilityRole="button" accessibilityState={{ selected: active }} style={styles.homeTab}><CustomerTabIcon kind={kind} active={active} /><Text style={[styles.homeTabLabel, active && styles.homeTabLabelActive]} numberOfLines={1}>{label}</Text></Pressable>;
 }
 
 function LocationRow({
@@ -1310,7 +1307,7 @@ export function RideTypeScreen({
       <Reanimated.View style={[styles.rideOptionsSheet, { bottom: bottomInset + fixedActionsHeight, height: rideSheetHeight }, rideSheetAnimatedStyle, shadows.card]}>
         <GestureDetector gesture={Gesture.Simultaneous(rideSheetPanGesture, rideSheetScrollGesture)}>
           <View collapsable={false} style={styles.rideOptionsSheetGestureArea}>
-            <Pressable onPress={() => { selectionHaptic(); setRideSheet(!rideSheetExpanded); }} style={styles.sheetHandleArea} accessibilityRole="button" accessibilityLabel={t('home.toggleSheet')}>
+            <Pressable onPress={() => { setRideSheet(!rideSheetExpanded); }} style={styles.sheetHandleArea} accessibilityRole="button" accessibilityLabel={t('home.toggleSheet')}>
               <View style={styles.sheetHandle} />
             </Pressable>
             <Reanimated.ScrollView style={styles.rideOptionsSheetScroll} contentContainerStyle={styles.rideOptionsSheetContent} onScroll={rideSheetScrollHandler} scrollEventThrottle={16} showsVerticalScrollIndicator={false}>
@@ -1330,7 +1327,7 @@ export function RideTypeScreen({
         </GestureDetector>
       </Reanimated.View>
       <View style={[styles.rideOptionsFixedActions, { paddingBottom: bottomInset + 12 }, shadows.card]}>
-        <View style={styles.bookingActionRow}><Pressable accessibilityRole="button" accessibilityState={{ expanded: paymentPickerOpen }} onPress={() => { selectionHaptic(); setPaymentPickerOpen(true); }} style={styles.paymentPreferenceToggle}>
+        <View style={styles.bookingActionRow}><Pressable accessibilityRole="button" accessibilityState={{ expanded: paymentPickerOpen }} onPress={() => { setPaymentPickerOpen(true); }} style={styles.paymentPreferenceToggle}>
           <Wallet size={22} color={colors.primaryDark} /><Text numberOfLines={1} style={styles.rideOptionsExtra}>{ride.paymentPreference === 'upi' ? t('rides.payOnline') : t('rides.cash')}</Text>
           <ChevronRight size={20} color={colors.textMuted} />
         </Pressable><View style={styles.bookingActionDivider} /><Pressable accessibilityRole="button" onPress={() => setOffersOpen(true)} style={styles.offersToggle}><Tag size={22} color={colors.primaryDark} /><Text numberOfLines={1} style={[styles.rideOptionsExtra, selectedOffer && styles.bookingActionSelected]}>{selectedOffer ? selectedOffer.name : t('rides.offers')}</Text><ChevronRight size={20} color={colors.textMuted} /></Pressable></View>
@@ -1358,7 +1355,7 @@ function OffersSheet({ onClose, offers, loading, error, selectedOffer, selectedF
 }
 
 function PaymentPreferenceOption({ selected, label, detail, badge, onPress }: { selected: boolean; label: string; detail: string; badge?: string; onPress: () => void }) {
-  return <Pressable accessibilityRole="radio" accessibilityState={{ selected }} onPress={() => { selectionHaptic(); onPress(); }} style={[styles.paymentPreferenceOption, selected && styles.paymentPreferenceOptionSelected]}>
+  return <Pressable accessibilityRole="radio" accessibilityState={{ selected }} onPress={() => { onPress(); }} style={[styles.paymentPreferenceOption, selected && styles.paymentPreferenceOptionSelected]}>
     <View style={[styles.paymentPreferenceBadge, badge && styles.paymentPreferenceUpiBadge]}><Text style={styles.paymentPreferenceBadgeText}>{badge ?? '₹'}</Text></View>
     <View style={styles.paymentPreferenceCopy}><Text style={styles.paymentPreferenceOptionLabel}>{label}</Text><Text style={styles.paymentPreferenceOptionDetail}>{detail}</Text></View>
     <View style={[styles.paymentPreferenceRadio, selected && styles.paymentPreferenceRadioSelected]}>{selected && <View style={styles.paymentPreferenceRadioDot} />}</View>
@@ -1393,7 +1390,7 @@ function RideCard({
   const selectedBackground = selectedValue.interpolate({ inputRange: [0, 1], outputRange: ['rgba(232,248,237,0)', colors.primaryLight] });
   return (
     <Pressable
-      onPress={() => { selectionHaptic(); onSelect(); }}
+      onPress={() => { onSelect(); }}
       onPressIn={() =>
         Animated.spring(scale, { toValue: 0.97, useNativeDriver: false, speed: 50 }).start()
       }
@@ -1723,13 +1720,14 @@ const cancellationReasons: Array<{ code: CancellationReason; labelKey: string }>
   { code: 'other', labelKey: 'Other' },
 ];
 
-export function RideConfirmedScreen({ ride, onHome, onCancelled, onBookings, onProfile, onOpenChat, onPickupOtpIssued, onShareLiveRide }: { ride: CustomerRide; onHome: () => void; onCancelled: () => void; onBookings: () => void; onProfile: () => void; onOpenChat: (rideId: string, captainName: string) => void; onPickupOtpIssued: (pickupOtp: string) => void; onShareLiveRide: (rideId: string) => void }) {
+export function RideConfirmedScreen({ ride, openCancellation, onCancellationOpened, onHome, onCancelled, onBookings, onProfile, onOpenChat, onPickupOtpIssued, onShareLiveRide }: { ride: CustomerRide; openCancellation?: boolean; onCancellationOpened?: () => void; onHome: () => void; onCancelled: () => void; onBookings: () => void; onProfile: () => void; onOpenChat: (rideId: string, captainName: string) => void; onPickupOtpIssued: (pickupOtp: string) => void; onShareLiveRide: (rideId: string) => void }) {
   const { t } = useTranslation();
   const { bottomInset, tabBarHeight } = useBottomTabBarMetrics();
   const { height: windowHeight } = useWindowDimensions();
   const dialog = useDialog();
   const mapRef = useRef<MapView>(null);
-  const [cancelStep, setCancelStep] = useState<'none' | 'confirm' | 'reason'>('none');
+  const [cancelStep, setCancelStep] = useState<'none' | 'confirm' | 'reason'>(openCancellation ? 'confirm' : 'none');
+  useEffect(() => { if (openCancellation) { setCancelStep('confirm'); onCancellationOpened?.(); } }, [openCancellation, onCancellationOpened]);
   const [cancellationReason, setCancellationReason] = useState<CancellationReason | null>(null);
   const [otherReason, setOtherReason] = useState('');
   const [cancellationError, setCancellationError] = useState('');
@@ -1744,8 +1742,8 @@ export function RideConfirmedScreen({ ride, onHome, onCancelled, onBookings, onP
   const pickup = ride.pickupCoordinate ?? locationCoordinate(ride.pickup, 0);
   const hasCurrentRide = liveRide?.id === ride.id && liveRide?.status !== 'cancelled';
   const arrived = liveStatus === 'arrived' || liveStatus === 'in_progress' || liveStatus === 'completed';
-  const canCancel = liveStatus === 'searching' || liveStatus === 'accepted' || liveStatus === 'in_progress';
-  const cancellationMayIncurCharge = liveStatus === 'in_progress';
+  const canCancel = liveStatus === 'searching' || liveStatus === 'accepted' || liveStatus === 'arrived' || liveStatus === 'in_progress';
+  const cancellationMayIncurCharge = liveStatus === 'arrived' || liveStatus === 'in_progress';
   const captainName = captainDetails?.fullName || t('rides.captain');
   const vehicleType = captainDetails?.vehicleType;
   const callCaptain = async () => {
@@ -2001,7 +1999,7 @@ function RideIssueChat({ rideId, onClose, onRegistered, onEscalate }: { rideId: 
   return <View style={styles.issueChatOverlay}><SafeAreaView style={styles.issueChatSafe} edges={['top', 'left', 'right']}><ScreenHeader back={back} title={tr('Raise issue')} /><ScrollView contentContainerStyle={styles.issueChatContent} keyboardShouldPersistTaps="handled"><Text style={styles.issueChatRide}>{tr('Ride ID')}: {rideId}</Text><View style={styles.botBubble}><Text style={styles.botBubbleText}>{saved ? tr("Thanks, we’ve noted this issue. Would you like to contact customer support for help?") : finalOption?.other ? tr("Please describe the issue in your own words.") : path.length ? tr("Please choose the option that best describes the issue.") : tr("Hi, I’m Sawaari Support. What can we help with for this ride?")}</Text></View>{error ? <Text style={styles.error}>{error}</Text> : null}{saved ? <><Pressable disabled={saving} onPress={() => { void contactSupport(); }} style={styles.issueChoice}><Text style={styles.issueChoiceText}>{saving ? tr("Starting chat…") : tr("Contact customer support")}</Text></Pressable><Pressable onPress={onClose} style={styles.issueChoice}><Text style={styles.issueChoiceText}>{tr('No, I’m all set')}</Text></Pressable></> : finalOption?.other ? <><TextInput value={note} onChangeText={setNote} maxLength={500} multiline placeholder={tr('Describe what happened')} placeholderTextColor={colors.textMuted} style={styles.issueNoteInput} /><Pressable disabled={saving} onPress={() => { void submit(finalOption); }} style={styles.issueChoice}><Text style={styles.issueChoiceText}>{saving ? tr("Saving…") : tr("Submit issue")}</Text></Pressable></> : <>{path.length ? <View style={styles.customerBubble}><Text style={styles.botBubbleText}>{path.map((item) => tr(item.label)).join(' › ')}</Text></View> : null}<Text style={styles.issueChatPrompt}>{tr('Choose an issue')}</Text>{choices.map((option) => <Pressable key={`${path.map((item) => item.key).join('-')}-${option.key}`} disabled={saving} onPress={() => choose(option)} style={styles.issueChoice}><Text style={styles.issueChoiceText}>{tr(option.label)}</Text></Pressable>)}</>}</ScrollView></SafeAreaView></View>;
 }
 
-export function CustomerBookingsScreen({ ride, onHome, onProfile, onCancelled, onOpenRide, onOpenSupport, onOpenIssue }: { ride: CustomerRide; onHome: () => void; onProfile: () => void; onCancelled: () => void; onOpenRide: (ride: CustomerRide, status: RideStatus) => void; onOpenSupport: (rideId: string) => void; onOpenIssue: (issueId: string) => void }) {
+export function CustomerBookingsScreen({ ride, hasActiveRide, onHome, onProfile, onCancelled, onOpenRide, onOpenSupport, onOpenIssue }: { ride: CustomerRide; hasActiveRide: boolean; onHome: () => void; onProfile: () => void; onCancelled: () => void; onOpenRide: (ride: CustomerRide, status: RideStatus, cancel?: boolean) => void; onOpenSupport: (rideId: string) => void; onOpenIssue: (issueId: string) => void }) {
   const { t, i18n } = useTranslation();
   const { tabBarHeight } = useBottomTabBarMetrics();
   const dialog = useDialog();
@@ -2036,17 +2034,19 @@ export function CustomerBookingsScreen({ ride, onHome, onProfile, onCancelled, o
       ListEmptyComponent={<Text style={historyTypography.empty}>{!loaded ? t('login.pleaseWait') : filter.period === 'all' && filter.status === 'all' ? t('home.bookingsMessage') : t('history.empty')}</Text>}
       ItemSeparatorComponent={() => <View style={{ height: 16 }} />}
       renderItem={({ item: record }) => {
-        const canCancel = record.status === 'searching' || record.status === 'accepted';
+        const isActive = isCustomerActiveRideStatus(record.status);
+        const canCancel = isActive;
+        const disableRebook = !isActive && (hasActiveRide || history.some((item) => isCustomerActiveRideStatus(item.status)));
         const actionLabel = record.status === 'cancelled' || record.status === 'completed' ? t('rides.bookThisRoute') : t('rides.viewRideStatus');
         const isCancelling = cancellingRideId === record.id;
         const statusLabel = record.status === 'completed' || record.status === 'cancelled'
           ? rideCardStatusLabel(record, i18n.language, t('rides.statuscompleted'), t('rides.statuscancelled'))
           : t(`rides.status${record.status}`);
         return <View key={record.id} style={[styles.bookingCard, shadows.card]}>
-          <Text style={historyTypography.status}>{statusLabel}</Text>
+          <Text style={historyTypography.status}>{isActive ? `${t('rides.activeRide')} · ${statusLabel}` : statusLabel}</Text>
           <View style={styles.bookingRouteStack}><View style={styles.bookingRouteMarker}><View style={styles.bookingPickupDot} /><View style={styles.bookingRouteLine} /><View style={styles.bookingDropDot} /></View><View style={styles.bookingRouteText}><Text style={historyTypography.route} numberOfLines={2}>{record.pickup_address}</Text><Text style={historyTypography.route} numberOfLines={2}>{record.drop_address}</Text></View></View>
-          <View style={styles.bookingCardActions}><Pressable onPress={() => openDetails(record)} accessibilityRole="button" style={styles.bookingDetailsButton}><Text style={historyTypography.secondaryAction}>{t('rides.rideDetails')}</Text></Pressable><Pressable onPress={() => onOpenRide(customerRide(record), record.status)} accessibilityRole="button" style={styles.bookingRouteButton}><Text style={historyTypography.primaryAction}>{actionLabel}</Text></Pressable></View>
-          {canCancel && <PrimaryButton label={isCancelling ? t('login.pleaseWait') : t('rides.cancelRide')} onPress={() => cancel(record.id)} disabled={isCancelling} danger />}
+          <View style={styles.bookingCardActions}><Pressable onPress={() => openDetails(record)} accessibilityRole="button" style={styles.bookingDetailsButton}><Text style={historyTypography.secondaryAction}>{t('rides.rideDetails')}</Text></Pressable><Pressable onPress={() => onOpenRide(customerRide(record), record.status)} disabled={disableRebook} accessibilityState={{ disabled: disableRebook }} accessibilityRole="button" style={[styles.bookingRouteButton, disableRebook && { opacity: 0.4 }]}><Text style={historyTypography.primaryAction}>{actionLabel}</Text></Pressable></View>
+          {canCancel && <PrimaryButton label={isCancelling ? t('login.pleaseWait') : t('rides.cancelRide')} onPress={() => record.status === 'requested' || record.status === 'searching' ? cancel(record.id) : onOpenRide(customerRide(record), record.status, true)} disabled={isCancelling} danger />}
         </View>;
       }}
     />
