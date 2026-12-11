@@ -100,6 +100,9 @@ export default {
   ],
 
   extra: {
+    otaNotice: process.env.SAWAARI_OTA_NOTICE_EN && process.env.SAWAARI_OTA_NOTICE_TE
+      ? { en: process.env.SAWAARI_OTA_NOTICE_EN, te: process.env.SAWAARI_OTA_NOTICE_TE }
+      : undefined,
     appMode: 'captain',
     appEnvironment: isStaging ? 'staging' : 'production',
     eas: { projectId },

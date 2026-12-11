@@ -32,6 +32,7 @@ export type DispatchRide = {
   pickup_distance_meters?: number | null;
   base_fare?: number | null;
   distance_surcharge?: number | null;
+  night_surcharge?: number | null;
   pickup_surcharge?: number | null;
   fare_approval_status?: 'estimated' | 'pending' | 'approved' | 'declined';
   captain_latitude?: number | null;

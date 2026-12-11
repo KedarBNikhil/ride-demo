@@ -1,3 +1,4 @@
+import { ImportantUpdatePrompt } from '../components/ImportantUpdatePrompt';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -92,7 +93,7 @@ const activeTabStyles = StyleSheet.create({ bar: { backgroundColor: colors.surfa
 const cancellationStyles = StyleSheet.create({ overlay: { alignItems: 'center', backgroundColor: 'rgba(23, 26, 24, 0.52)', bottom: 0, justifyContent: 'flex-end', left: 0, position: 'absolute', right: 0, top: 0, zIndex: 60 }, sheet: { backgroundColor: colors.bg, borderTopLeftRadius: radii.xl, borderTopRightRadius: radii.xl, gap: 14, padding: 22, paddingBottom: 34, width: '100%' }, handle: { alignSelf: 'center', backgroundColor: colors.border, borderRadius: radii.pill, height: 5, marginBottom: 4, width: 46 }, icon: { alignSelf: 'center', backgroundColor: colors.errorLight, borderRadius: radii.pill, color: colors.error, fontSize: 25, fontWeight: '900', height: 52, lineHeight: 52, overflow: 'hidden', textAlign: 'center', width: 52 }, title: { color: colors.textPrimary, fontFamily, fontSize: 22, fontWeight: '800', textAlign: 'center' }, message: { color: colors.textSecondary, fontFamily, fontSize: 15, lineHeight: 22, textAlign: 'center' }, reasonCard: { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, gap: 4, padding: 14 }, reasonLabel: { color: colors.textSecondary, fontFamily, fontSize: 12, fontWeight: '700' }, reasonText: { color: colors.textPrimary, fontFamily, fontSize: 16, fontWeight: '800' }, charge: { color: colors.accent, fontFamily, fontSize: 14, fontWeight: '700', textAlign: 'center' }, doneButton: { alignItems: 'center', backgroundColor: colors.primaryDark, borderRadius: radii.md, minHeight: 52, justifyContent: 'center', marginTop: 4 }, doneButtonText: { color: colors.textOnPrimary, fontFamily, fontSize: 16, fontWeight: '800' } });
 
 export function CaptainMainStack({ online, onToggle, onLanguageChange, onTripComplete, onAccountDeleted, onLoggedOut }: { online: boolean; onToggle: () => void; onLanguageChange: (language: AppLanguage) => Promise<void>; onTripComplete: () => void; onAccountDeleted: () => void; onLoggedOut: () => void }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const dialog = useDialog();
   const [request, setRequest] = useState<CaptainRideRequest | null>(null);
   const [requestCycle, setRequestCycle] = useState(0);
@@ -184,6 +185,11 @@ export function CaptainMainStack({ online, onToggle, onLanguageChange, onTripCom
   useEffect(() => {
     if (!online && request) dismissRequest(request);
   }, [dismissRequest, online, request]);
+  const canRestartForUpdate = useCallback(async () => {
+    if (online || requestRef.current || captainNavigationRef.getCurrentRoute()?.name !== 'CaptainHome') return false;
+    const [availability, ride] = await Promise.all([rideDispatchService.getCaptainAvailability(), rideDispatchService.hasCaptainUpdateBlockingRide()]);
+    return !availability && !ride && !requestRef.current && captainNavigationRef.getCurrentRoute()?.name === 'CaptainHome';
+  }, [online]);
   const rejectRequest = () => { const active = request; dismissRequest(active); if (active) void rideDispatchService.respondToOffer(active.offerId, false); };
   const acceptRequest = async () => {
     const active = request;
@@ -216,7 +222,7 @@ export function CaptainMainStack({ online, onToggle, onLanguageChange, onTripCom
     } finally { acceptingOfferId.current = null; }
   };
   return <View style={{ flex: 1 }}><Stack.Navigator screenOptions={{ headerShown: false, animation: 'slide_from_right', animationDuration: 260 }}>
-    <Stack.Screen name="CaptainHome">{({ navigation, route }) => <CaptainDashboardScreen onTraining={() => navigation.navigate('TrainingVideos')} completedRideId={(route.params as { completedRideId?: string } | undefined)?.completedRideId} onCreditHandled={() => navigation.setParams({ completedRideId: undefined } as never)} online={online} onToggle={onToggle} onSettings={() => navigation.navigate('Settings')} onBookings={() => navigation.navigate('CaptainBookings')} onEarnings={() => navigation.navigate('CaptainEarnings')} onRequest={presentRequest} request={null} requestCycle={requestCycle} onResumeRide={(ride) => { if (ride.status === 'accepted') navigation.navigate('ToPickup', { request: ride }); else if (ride.status === 'arrived') navigation.navigate('StartRide', { request: ride }); else navigation.navigate('TripInProgress', { request: ride }); }} onReject={rejectRequest} onAccept={acceptRequest} />}</Stack.Screen>
+    <Stack.Screen name="CaptainHome">{({ navigation, route }) => <><ImportantUpdatePrompt language={i18n.language === 'te' ? 'te' : 'en'} eligible={!online && !request} canRestart={canRestartForUpdate} /><CaptainDashboardScreen onTraining={() => navigation.navigate('TrainingVideos')} completedRideId={(route.params as { completedRideId?: string } | undefined)?.completedRideId} onCreditHandled={() => navigation.setParams({ completedRideId: undefined } as never)} online={online} onToggle={onToggle} onSettings={() => navigation.navigate('Settings')} onBookings={() => navigation.navigate('CaptainBookings')} onEarnings={() => navigation.navigate('CaptainEarnings')} onRequest={presentRequest} request={null} requestCycle={requestCycle} onResumeRide={(ride) => { if (ride.status === 'accepted') navigation.navigate('ToPickup', { request: ride }); else if (ride.status === 'arrived') navigation.navigate('StartRide', { request: ride }); else navigation.navigate('TripInProgress', { request: ride }); }} onReject={rejectRequest} onAccept={acceptRequest} /></>}</Stack.Screen>
     <Stack.Screen name="CaptainBookings">{({ navigation }) => <CaptainBookingsScreen onHome={() => navigation.navigate('CaptainHome')} onSettings={() => navigation.navigate('Settings')} onEarnings={() => navigation.navigate('CaptainEarnings')} onOpenRideDetails={(rideId) => navigation.navigate('CaptainRideDetails', { rideId })} onResumeRide={(ride) => { if (ride.status === 'accepted') navigation.navigate('ToPickup', { request: ride }); else if (ride.status === 'arrived') navigation.navigate('StartRide', { request: ride }); else navigation.navigate('TripInProgress', { request: ride }); }} />}</Stack.Screen>
     <Stack.Screen name="CaptainRideDetails">{({ navigation, route }) => { const { rideId } = route.params as { rideId: string }; return <CaptainRideDetailsScreen rideId={rideId} onBack={() => navigation.goBack()} onOpenSupportChat={() => navigation.navigate('CaptainPaymentIssueSupport', { rideId })} />; }}</Stack.Screen>
     <Stack.Screen name="CaptainPaymentIssueSupport">{({ navigation, route }) => <CaptainPaymentIssueSupportScreen rideId={(route.params as { rideId: string }).rideId} onBack={() => navigation.goBack()} />}</Stack.Screen>

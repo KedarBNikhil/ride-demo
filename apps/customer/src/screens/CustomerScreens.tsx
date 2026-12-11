@@ -1,4 +1,5 @@
 import { ScheduledMap } from '../components/ScheduledMap';
+import { FirstRideCelebration } from '../components/FirstRideCelebration';
 import { selectionHaptic } from '../utils/haptics';
 import { HapticPressable as Pressable } from '../components/HapticPressable';
 import { isInsideServiceArea } from '../services/serviceArea';
@@ -7,6 +8,7 @@ import * as Location from 'expo-location';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Animated,
   BackHandler,
   Easing,
@@ -43,7 +45,7 @@ import { isCustomerActiveRideStatus, rideDispatchService, type AssignedCaptainDe
 import { googleMapsService, type NearbyPlace, type PlaceSuggestion, type RouteDistanceCandidate } from '../services/googleMaps';
 import { offlineLocationCatalogue, type OfflineLocation } from '../services/offlineLocationCatalogue';
 import { decodeGooglePolyline } from '../utils/polyline';
-import { calculateFare, calculateOfferCustomerCharge } from '../services/fareEngine';
+import { calculateFare, calculateOfferCustomerCharge, isNightSurchargeTime } from '../services/fareEngine';
 import { legalOperator } from '../legal/legalDocuments';
 import { emergencyContactsService } from '../services/emergencyContacts';
 import { straightLineDistanceMeters } from '../services/distanceProvider';
@@ -77,9 +79,10 @@ export type PaymentPreference = 'cash' | 'upi';
 export type UpiApp = 'gpay' | 'phonepe' | 'paytm';
 export type CustomerRide = { id?: string; pickup: string; drop: string; kind: RideKind; passengerCount: number; pickupCoordinate?: Coordinate; dropCoordinate?: Coordinate; routeQuote?: RouteQuote; pickupOtp?: string; paymentPreference?: PaymentPreference; preferredUpiApp?: UpiApp; selectedOffer?: TargetedOffer };
 type LocationTarget = 'pickup' | 'drop';
-type CustomerFareDisplay = { originalEstimatedFare: number | null; customerCharge: number | null; finalFare: number | null; routeDistanceMeters: number | null; isFree: boolean; promotionAvailable: boolean };
+type CustomerFareDisplay = { originalEstimatedFare: number | null; customerCharge: number | null; finalFare: number | null; routeDistanceMeters: number | null; isFree: boolean; promotionAvailable: boolean; nightSurcharge: number };
 const NANDYAL: Region = { latitude: 15.4889, longitude: 78.4836, latitudeDelta: 0.035, longitudeDelta: 0.035 };
 let customerRideHistorySnapshot: DispatchRide[] | null = null;
+let firstRideCelebrationShownThisLaunch = false;
 const estimateCoordinateDistanceKm = (a: Coordinate, b: Coordinate) => Math.sqrt((a.latitude - b.latitude) ** 2 + (a.longitude - b.longitude) ** 2) * 111;
 
 function formatRideArrivalTime(timestamp: string, language: string) {
@@ -181,11 +184,35 @@ function hasUsableRouteQuote(quote: RouteQuote | undefined): quote is RouteQuote
   );
 }
 
+// Re-render at the next India-time fare boundary, including after resuming.
+function useFareTimeRefresh() {
+  const [, setRevision] = useState(0);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const schedule = () => {
+      clearTimeout(timer);
+      setRevision(value => value + 1);
+      const now = Date.now();
+      const indiaMs = now + 330 * 60_000;
+      const dayMs = 24 * 60 * 60_000;
+      const withinDay = ((indiaMs % dayMs) + dayMs) % dayMs;
+      const six = 6 * 60 * 60_000;
+      const twentyTwo = 22 * 60 * 60_000;
+      const next = withinDay < six ? six : withinDay < twentyTwo ? twentyTwo : dayMs + six;
+      timer = setTimeout(schedule, next - withinDay + 50);
+    };
+    schedule();
+    const subscription = AppState.addEventListener('change', state => { if (state === 'active') schedule(); });
+    return () => { clearTimeout(timer); subscription.remove(); };
+  }, []);
+}
+
 function getCustomerFareDisplay({ kind, passengerCount, routeQuote, promotion, backendRide, pickupCoordinate, dropCoordinate }: { kind: RideKind; passengerCount: number; routeQuote?: RouteQuote; promotion?: CustomerPromotionStatus | null; backendRide?: DispatchRide | null; pickupCoordinate?: Coordinate; dropCoordinate?: Coordinate }): CustomerFareDisplay {
   const routeDistanceMeters = backendRide?.pricing_distance_meters ?? backendRide?.trip_distance_meters ?? routeQuote?.distanceMeters ?? null;
-  const calculatedEstimate = routeQuote && hasUsableRouteQuote(routeQuote)
-    ? calculateFare({ rideType: kind, passengerCount: kind === 'bike' ? 1 : passengerCount, tripDistanceMeters: routeQuote.distanceMeters }).total
+  const calculatedFare = routeQuote && hasUsableRouteQuote(routeQuote)
+    ? calculateFare({ rideType: kind, passengerCount: kind === 'bike' ? 1 : passengerCount, tripDistanceMeters: routeQuote.distanceMeters })
     : null;
+  const calculatedEstimate = calculatedFare?.total ?? null;
   const originalEstimatedFare = backendRide ? Number(backendRide.estimated_fare ?? calculatedEstimate ?? 0) : calculatedEstimate;
   let eligibilityDistance = routeDistanceMeters;
   if (promotion?.policy_code === 'staging-pilot-first-radius-20261214') {
@@ -201,7 +228,7 @@ function getCustomerFareDisplay({ kind, passengerCount, routeQuote, promotion, b
   const promotionAvailable = Boolean(promotion?.promotion_enabled && promotion.remaining_free_rides > 0 && eligibilityDistance != null && eligibilityDistance <= promotion.maximum_free_distance_meters);
   const isFree = backendRide ? backendRide.customer_charge_type === 'free' && Number(backendRide.customer_charge_amount ?? 0) === 0 : promotionAvailable;
   const finalFare = backendRide?.final_fare == null ? null : Number(backendRide.final_fare);
-  return { originalEstimatedFare, customerCharge: backendRide ? Number(backendRide.customer_charge_amount ?? finalFare ?? originalEstimatedFare ?? 0) : isFree ? 0 : originalEstimatedFare, finalFare, routeDistanceMeters, isFree, promotionAvailable };
+  return { originalEstimatedFare, customerCharge: backendRide ? Number(backendRide.customer_charge_amount ?? finalFare ?? originalEstimatedFare ?? 0) : isFree ? 0 : originalEstimatedFare, finalFare, routeDistanceMeters, isFree, promotionAvailable, nightSurcharge: backendRide ? Number(backendRide.night_surcharge ?? 0) : calculatedFare?.nightSurcharge ?? 0 };
 }
 
 function applyTargetedOffer(display: CustomerFareDisplay, offer?: TargetedOffer): CustomerFareDisplay {
@@ -410,6 +437,7 @@ export function CustomerHomeScreen({
   const [sheetPosition, setSheetPosition] = useState(collapsedOffset);
   const [pickupMarkerReset, setPickupMarkerReset] = useState(0);
   const [promotion, setPromotion] = useState<CustomerPromotionStatus | null>(null);
+  const [showFirstRideCelebration, setShowFirstRideCelebration] = useState(false);
   const [recentRides, setRecentRides] = useState<DispatchRide[]>(() => customerRideHistorySnapshot ?? []);
   const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
   const pendingInitialRecenter = useRef<Coordinate | null>(null);
@@ -455,8 +483,20 @@ export function CustomerHomeScreen({
     void start();
     return () => { active = false; subscription?.remove(); };
   }, [t]);
-  const refreshPromotion = useCallback(() => { void rideDispatchService.getCustomerPromotionStatus().then(setPromotion).catch(() => setPromotion(null)); }, []);
+  const refreshPromotion = useCallback(() => {
+    let focused = true;
+    void (async () => {
+      try {
+        const status = await rideDispatchService.getCustomerPromotionStatus();
+        if (!focused) return;
+        setPromotion(status);
+        if (!firstRideCelebrationShownThisLaunch && !ratingPrompt && !ride.id && status?.promotion_enabled && status.policy_code === 'staging-pilot-first-radius-20261214' && status.remaining_free_rides > 0 && status.completed_free_rides === 0) setShowFirstRideCelebration(true);
+      } catch { if (focused) setPromotion(null); }
+    })();
+    return () => { focused = false; setShowFirstRideCelebration(false); };
+  }, [ratingPrompt, ride.id]);
   useFocusEffect(refreshPromotion);
+  const markFirstRideCelebrationStarted = useCallback(() => { firstRideCelebrationShownThisLaunch = true; }, []);
 
   const refreshRecentDestinations = useCallback(() => {
     if (!rideDispatchService.isEnabled) { customerRideHistorySnapshot = []; setRecentRides([]); return; }
@@ -577,7 +617,6 @@ export function CustomerHomeScreen({
                 <Pressable onPress={() => { startBooking(); }} accessibilityRole="button" style={styles.destinationAction}>
                   <View style={styles.destinationTextWrap}><Text style={styles.destinationLabel}>{t('home.whereTo')}</Text><Text style={styles.destinationSub}>{t('home.whereToHint')}</Text></View>
                 </Pressable>
-                <PromotionOfferCard promotion={promotion} t={t} strip />
                 <View style={styles.recentDestinations}><Text style={styles.homeSectionTitle}>{t('home.recentDestinations')}</Text>{recentDestinations.length ? recentDestinations.map((recent) => { const coordinate = { latitude: Number(recent.drop_latitude), longitude: Number(recent.drop_longitude) }; const saved = savedAddresses.some((item) => Math.abs(item.latitude - coordinate.latitude) < 0.0001 && Math.abs(item.longitude - coordinate.longitude) < 0.0001); return <RecentDestination key={recent.id} ride={recent} saved={saved} onPress={() => { const pickup = userLocation ? (cachedAddress || t('location.gpsDefault')) : undefined; onChooseDestination(recent.drop_address, coordinate, pickup, userLocation ?? undefined); }} onSave={() => onSaveDestination(recent.drop_address, coordinate)} />; }) : <Text style={styles.recentDestinationsEmpty}>{t('home.recentDestinationsEmpty')}</Text>}</View>
                 <View style={styles.homeExpandedOnly}>
                   <View style={styles.sectionHeading}><Text style={styles.homeSectionTitle}>{t('home.nearby')}</Text><Text style={styles.homeSectionLink} onPress={() => { selectionHaptic(); handlePickLocation('drop'); }}>{t('home.seeAll')}</Text></View>
@@ -596,6 +635,7 @@ export function CustomerHomeScreen({
       </Reanimated.View>
       <CustomerTabBar active="home" onHome={() => undefined} onBookings={onBookings} onProfile={onProfile} />
       {ratingPrompt && <CaptainRatingSheet rideId={ratingPrompt.rideId} captainName={ratingPrompt.captainName} onDismiss={onDismissRating} onSkip={onSkipRating} />}
+      {showFirstRideCelebration && <FirstRideCelebration onStarted={markFirstRideCelebrationStarted} />}
     </SafeAreaView>
   );
 }
@@ -1158,6 +1198,7 @@ export function RideTypeScreen({
   onUnavailableMessageHidden: () => void;
 }) {
   const { t, i18n } = useTranslation();
+  useFareTimeRefresh();
   const { bottomInset } = useBottomTabBarMetrics();
   const { height: windowHeight } = useWindowDimensions();
   // Keep both vehicle choices readable before asking the customer to drag the
@@ -1342,14 +1383,14 @@ export function RideTypeScreen({
       </Reanimated.View>
       <View style={[styles.rideOptionsFixedActions, { paddingBottom: bottomInset + 12 }, shadows.card]}>
         <View style={styles.bookingActionRow}><Pressable accessibilityRole="button" accessibilityState={{ expanded: paymentPickerOpen }} onPress={() => { setPaymentPickerOpen(true); }} style={styles.paymentPreferenceToggle}>
-          <Wallet size={22} color={colors.primaryDark} /><Text numberOfLines={1} style={styles.rideOptionsExtra}>{ride.paymentPreference === 'upi' ? t('rides.payOnline') : t('rides.cash')}</Text>
+          <Wallet size={22} color={colors.primaryDark} /><Text numberOfLines={1} style={styles.rideOptionsExtra}>{t('rides.cash')}</Text>
           <ChevronRight size={20} color={colors.textMuted} />
         </Pressable><View style={styles.bookingActionDivider} /><Pressable accessibilityRole="button" onPress={() => setOffersOpen(true)} style={styles.offersToggle}><Tag size={22} color={colors.primaryDark} /><Text numberOfLines={1} style={[styles.rideOptionsExtra, selectedOffer && styles.bookingActionSelected]}>{selectedOffer ? selectedOffer.name : t('rides.offers')}</Text><ChevronRight size={20} color={colors.textMuted} /></Pressable></View>
         {!offerValid && <Text style={styles.promotionUnavailable}>{i18n.language?.startsWith('te') ? 'ఈ ప్రయాణానికి ఆఫర్ వర్తించదు. మరో ఆఫర్ ఎంచుకోండి లేదా తీసివేయండి.' : 'This offer does not apply to this ride. Choose another offer or remove it.'}</Text>}
         <PrimaryButton label={t('rides.bookSelected', { ride: t(`rides.${selected}`) })} onPress={() => onNext(toCustomerBookingConfirmationSnapshot({ ...ride, kind: selected, selectedOffer }, routeQuote))} disabled={!validArea || !hasValidRouteQuote || routeLoading || !offerValid} />
       </View>
     </View>
-    {paymentPickerOpen && <PaymentSheet selected={ride.paymentPreference} onClose={() => setPaymentPickerOpen(false)} onSelect={(preference) => { onPaymentPreferenceChange(preference); setPaymentPickerOpen(false); }} />}
+    {paymentPickerOpen && <PaymentSheet selected={'cash'} onClose={() => setPaymentPickerOpen(false)} onSelect={(preference) => { onPaymentPreferenceChange(preference); setPaymentPickerOpen(false); }} />}
     {offersOpen && <OffersSheet promotion={promotion} offers={offers} loading={offersLoading} error={offersError} selectedOffer={selectedOffer} selectedFare={selectedFare} onSelect={(offer) => setSelectedOffer(offer)} onClose={() => setOffersOpen(false)} />}
   </SafeAreaView>;
 }
@@ -1357,7 +1398,7 @@ export function RideTypeScreen({
 function PaymentSheet({ selected, onClose, onSelect }: { selected?: PaymentPreference; onClose: () => void; onSelect: (preference: PaymentPreference) => void }) {
   const { t } = useTranslation();
   const { bottom } = useSafeAreaInsets();
-  return <Modal transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}><View style={styles.fullScreenSheetOverlay}><Pressable onPress={onClose} style={StyleSheet.absoluteFill} /><View style={[styles.modalActionSheet, { paddingBottom: Math.max(22, bottom + 16) }, shadows.card, styles.modalSheetSurface]}><View style={styles.modalSheetHandle} /><View style={styles.offersHeader}><Text style={styles.offersTitle}>Payment method</Text><Pressable onPress={onClose}><Text style={styles.offersClose}>×</Text></Pressable></View><PaymentPreferenceOption selected={selected !== 'upi'} label={t('rides.cash')} detail={t('rides.cashPreferenceDetail')} onPress={() => onSelect('cash')} /><PaymentPreferenceOption selected={selected === 'upi'} label={t('rides.payOnline')} detail={t('rides.payOnlinePreferenceDetail')} badge="₹" onPress={() => onSelect('upi')} /></View></View></Modal>;
+  return <Modal transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}><View style={styles.fullScreenSheetOverlay}><Pressable onPress={onClose} style={StyleSheet.absoluteFill} /><View style={[styles.modalActionSheet, { paddingBottom: Math.max(22, bottom + 16) }, shadows.card, styles.modalSheetSurface]}><View style={styles.modalSheetHandle} /><View style={styles.offersHeader}><Text style={styles.offersTitle}>Payment method</Text><Pressable onPress={onClose}><Text style={styles.offersClose}>×</Text></Pressable></View><PaymentPreferenceOption selected={selected !== 'upi'} label={t('rides.cash')} detail={t('rides.cashPreferenceDetail')} onPress={() => onSelect('cash')} /><PaymentPreferenceOption selected={false} label={t('rides.payOnline')} detail={t('rides.payOnlinePreferenceDetail')} badge="₹" disabled /></View></View></Modal>;
 }
 
 function OffersSheet({ onClose, offers, loading, error, selectedOffer, selectedFare, onSelect, promotion }: { onClose: () => void; promotion: CustomerPromotionStatus | null; offers: TargetedOffer[]; loading: boolean; error: boolean; selectedOffer?: TargetedOffer; selectedFare?: CustomerFareDisplay; onSelect: (offer?: TargetedOffer) => void }) {
@@ -1368,8 +1409,8 @@ function OffersSheet({ onClose, offers, loading, error, selectedOffer, selectedF
   return <Modal transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}><View style={styles.fullScreenSheetOverlay}><Pressable onPress={onClose} style={StyleSheet.absoluteFill} /><View style={[styles.offersSheet, { paddingBottom: Math.max(22, bottom + 16) }, shadows.card, styles.modalSheetSurface]}><View style={styles.modalSheetHandle} /><View style={styles.offersHeader}><Text style={styles.offersTitle}>{tr('Offers')}</Text><Pressable onPress={onClose}><Text style={styles.offersClose}>×</Text></Pressable></View>{selectedOffer && <Pressable accessibilityRole="button" onPress={() => onSelect(undefined)}><Text style={styles.couponApply}>{te ? 'ఆఫర్ తీసివేయండి' : 'Remove offer'}</Text></Pressable>}<ScrollView><DetailedPromotionOfferCard promotion={promotion} t={t} automaticallyApplied={!selectedOffer && Boolean(selectedFare?.promotionAvailable)} />{!loading && !error && offers.map((offer) => { const applicable = selectedFare ? applyTargetedOffer({ ...selectedFare, promotionAvailable: false }, offer).promotionAvailable : false; const chosen = selectedOffer?.assignment_id === offer.assignment_id; return <Pressable key={offer.assignment_id} accessibilityRole="radio" accessibilityState={{ checked: chosen, disabled: !applicable && !chosen }} disabled={!applicable && !chosen} onPress={() => onSelect(chosen ? undefined : offer)} style={[styles.couponCard, chosen && styles.couponCardSelected, !applicable && !chosen && { opacity: 0.55 }]}><View style={styles.offerChoiceHeading}><Text style={styles.couponTitle}>{offer.name}</Text>{chosen && <CircleCheck size={21} color={colors.primaryDark} />}</View><Text style={styles.couponCopy}>{offer.discount_type === 'free_ride' ? (te ? 'ఉచిత ప్రయాణం' : 'Free ride') : `${offer.percentage}% ${te ? 'తగ్గింపు' : 'off'}${offer.maximum_discount != null ? ` (${te ? 'గరిష్ఠం' : 'up to'} ${formatFare(Number(offer.maximum_discount))})` : ''}`} · {offer.remaining_uses} {te ? 'మిగిలినవి' : 'remaining'}</Text><Text style={styles.couponCopy}>{chosen ? (te ? 'ఎంచుకున్నారు · తీసివేయడానికి నొక్కండి' : 'Selected · tap to remove') : applicable ? (te ? 'వర్తింపజేయడానికి నొక్కండి' : 'Tap to apply') : (te ? 'ఈ ప్రయాణానికి వర్తించదు' : 'Not eligible for this ride')}</Text></Pressable>; })}{loading ? <Text style={styles.noCoupons}>{te ? 'లోడ్ అవుతోంది…' : 'Loading offers…'}</Text> : error ? <Text style={styles.noCoupons}>{te ? 'ఆఫర్లను లోడ్ చేయలేకపోయాం. మళ్లీ ప్రయత్నించండి.' : 'Could not load offers. Please try again.'}</Text> : !offers.length && !(promotion?.promotion_enabled && promotion.remaining_free_rides > 0) && <Text style={styles.noCoupons}>{tr('No coupons are available currently.')}</Text>}</ScrollView></View></View></Modal>;
 }
 
-function PaymentPreferenceOption({ selected, label, detail, badge, onPress }: { selected: boolean; label: string; detail: string; badge?: string; onPress: () => void }) {
-  return <Pressable accessibilityRole="radio" accessibilityState={{ selected }} onPress={() => { onPress(); }} style={[styles.paymentPreferenceOption, selected && styles.paymentPreferenceOptionSelected]}>
+function PaymentPreferenceOption({ selected, label, detail, badge, onPress, disabled = false }: { selected: boolean; label: string; detail: string; badge?: string; onPress?: () => void; disabled?: boolean }) {
+  return <Pressable accessibilityRole="radio" accessibilityState={{ selected, disabled }} disabled={disabled} onPress={onPress} style={[styles.paymentPreferenceOption, selected && styles.paymentPreferenceOptionSelected, disabled && styles.paymentPreferenceOptionDisabled]}>
     <View style={[styles.paymentPreferenceBadge, badge && styles.paymentPreferenceUpiBadge]}><Text style={styles.paymentPreferenceBadgeText}>{badge ?? '₹'}</Text></View>
     <View style={styles.paymentPreferenceCopy}><Text style={styles.paymentPreferenceOptionLabel}>{label}</Text><Text style={styles.paymentPreferenceOptionDetail}>{detail}</Text></View>
     <View style={[styles.paymentPreferenceRadio, selected && styles.paymentPreferenceRadioSelected]}>{selected && <View style={styles.paymentPreferenceRadioDot} />}</View>
@@ -1496,7 +1537,7 @@ export function CustomerOffersScreen({ onBack }: { onBack: () => void }) {
 
 function CustomerFareValue({ display, t, alignStart = false }: { display: CustomerFareDisplay; t: (key: string) => string; alignStart?: boolean }) {
   const discounted = display.originalEstimatedFare != null && display.customerCharge != null && display.customerCharge < display.originalEstimatedFare;
-  return <View style={[styles.rideFareWrap, alignStart && styles.rideFareWrapStart]}>{discounted ? <><Text style={[styles.rideFare, styles.rideFareStruck]}>{formatFare(display.originalEstimatedFare!)}</Text><Text style={styles.rideFareFree}>{formatFare(display.customerCharge!)}</Text>{display.isFree && <Text style={styles.rideOfferApplied}>{t('rides.freeOfferApplied')}</Text>}</> : <Text style={styles.rideFare}>{display.customerCharge == null ? '—' : formatFare(display.customerCharge)}</Text>}</View>;
+  return <View style={[styles.rideFareWrap, alignStart && styles.rideFareWrapStart]}>{discounted ? <><Text style={[styles.rideFare, styles.rideFareStruck]}>{formatFare(display.originalEstimatedFare!)}</Text><Text style={styles.rideFareFree}>{formatFare(display.customerCharge!)}</Text>{display.isFree && <Text style={styles.rideOfferApplied}>{t('rides.freeOfferApplied')}</Text>}</> : <Text style={styles.rideFare}>{display.customerCharge == null ? '—' : formatFare(display.customerCharge)}</Text>}{!display.isFree && display.nightSurcharge > 0 && <Text style={styles.rideOfferApplied}>{t('rides.nightSurcharge')} {formatFare(display.nightSurcharge)}</Text>}</View>;
 }
 
 /* ─────────────────────────── BOOKING CONFIRM ─────────────────────────── */
@@ -1517,7 +1558,9 @@ export function BookingConfirmScreen({
   onInvalidRoute: (target: LocationTarget) => void;
 }) {
   const { t, i18n } = useTranslation();
+  useFareTimeRefresh();
   const dialog = useDialog();
+  const openedDuringNight = useRef(isNightSurchargeTime(new Date()));
   const routeQuote = hasUsableRouteQuote(ride.routeQuote) ? ride.routeQuote : undefined;
   const missingLocation = missingCustomerBookingLocation(ride);
   const [booking, setBooking] = useState(false);
@@ -1531,10 +1574,19 @@ export function BookingConfirmScreen({
   const selectedOffer = offers?.find((offer) => offer.assignment_id === ride.selectedOffer?.assignment_id);
   const fareDisplay = applyTargetedOffer(getCustomerFareDisplay({ kind: ride.kind, passengerCount: ride.passengerCount, routeQuote, promotion: selectedOffer ? null : promotion, pickupCoordinate: ride.pickupCoordinate, dropCoordinate: ride.dropCoordinate }), selectedOffer);
   const offerReady = !ride.selectedOffer || Boolean(selectedOffer && fareDisplay.promotionAvailable);
-  const book = async () => {
+  const book = async (boundaryConfirmed = false) => {
     if (bookingRef.current || !offerReady) return;
     if (!routeQuote) {
       dialog({ title: t('rides.routeUnavailable') });
+      return;
+    }
+    const nightNow = isNightSurchargeTime(new Date());
+    if (openedDuringNight.current !== nightNow && !fareDisplay.isFree && !boundaryConfirmed) {
+      const currentFare = applyTargetedOffer(getCustomerFareDisplay({ kind: ride.kind, passengerCount: ride.passengerCount, routeQuote, promotion: selectedOffer ? null : promotion, pickupCoordinate: ride.pickupCoordinate, dropCoordinate: ride.dropCoordinate }), selectedOffer);
+      dialog({ title: t(nightNow ? 'rides.nightSurchargeConfirmationTitle' : 'rides.nightSurchargeEndedTitle'), message: t(nightNow ? 'rides.nightSurchargeConfirmationMessage' : 'rides.nightSurchargeEndedMessage', { surcharge: formatFare(currentFare.nightSurcharge), total: formatFare(currentFare.customerCharge ?? 0) }), buttons: [
+        { text: t('rides.nightSurchargeCancel'), style: 'cancel' },
+        { text: t('rides.nightSurchargeContinue'), onPress: () => { openedDuringNight.current = nightNow; void book(true); } },
+      ] });
       return;
     }
     bookingRef.current = true;
@@ -1954,6 +2006,8 @@ function BookingDetailsSheet({ ride, captain, onClose, onOpenSupport, onOpenIssu
   const [issueChatOpen, setIssueChatOpen] = useState(false);
   const fareDisplay = getCustomerFareDisplay({ kind: ride.ride_type, passengerCount: Number(ride.passenger_count ?? 1), backendRide: ride });
   const rating = Number(ride.customer_rating ?? 0);
+  const includedSurcharge = Math.max(0, Number(ride.night_surcharge ?? 0)) + Math.max(0, Number(ride.pickup_surcharge ?? 0));
+  const showCustomerCharge = fareDisplay.customerCharge != null && fareDisplay.customerCharge !== (fareDisplay.finalFare ?? fareDisplay.originalEstimatedFare);
   const cancelledBeforeCaptainAssignment = ride.status === 'cancelled' && !ride.captain_id;
   useEffect(() => { Animated.timing(progress, { toValue: 1, duration: 260, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(); }, [progress]);
   useEffect(() => { if (ride.status !== 'completed' || !rideDispatchService.isEnabled) { setIssue(null); return; } const load = () => { void rideDispatchService.getCustomerIssuesForRide(ride.id).then((issues) => setIssue(issues[0] ?? null)).catch(() => setIssue(null)); }; load(); const interval = setInterval(load, 8_000); return () => clearInterval(interval); }, [ride.id, ride.status]);
@@ -1976,7 +2030,15 @@ function BookingDetailsSheet({ ride, captain, onClose, onOpenSupport, onOpenIssu
       <View style={styles.bookingDetailsHero}><View style={styles.bookingDetailsHeroIcon}><VehicleIcon kind={ride.ride_type} size={34} /></View><View style={styles.bookingDetailsHeroText}><Text style={styles.bookingDetailsTitle}>{t('rides.rideDetailsTitle')}</Text><Text style={styles.bookingDetailsStatus}>{t(`rides.status${ride.status}`)}</Text></View><Pressable onPress={dismiss} accessibilityRole="button" style={styles.bookingDetailsClose}><Text style={styles.bookingDetailsCloseText}>×</Text></Pressable></View>
       <ScrollView contentContainerStyle={styles.bookingDetailsContent} showsVerticalScrollIndicator={false}>
         <View style={styles.bookingDetailsSection}><Text style={styles.bookingDetailsSectionTitle}>{t('rides.routeDetails')}</Text><View style={styles.rideIdRow}><Text style={styles.bookingDetailLabel}>Ride ID</Text><Text selectable style={styles.rideIdValue}>{ride.id}</Text></View><View style={styles.bookingDetailRow}><View style={styles.assignedPickupDot} /><View style={styles.bookingDetailText}><View style={styles.bookingDetailLabelRow}><Text style={styles.bookingDetailLabel}>{t('rides.pickup')}</Text>{ride.arrived_at && <Text style={styles.bookingDetailTime}>{formatRideArrivalTime(ride.arrived_at, i18n.language)}</Text>}</View><Text style={styles.bookingDetailValue}>{ride.pickup_address}</Text></View></View><View style={styles.bookingDetailDivider} /><View style={styles.bookingDetailRow}><View style={[styles.assignedPickupDot, styles.assignedDropDot]} /><View style={styles.bookingDetailText}><View style={styles.bookingDetailLabelRow}><Text style={styles.bookingDetailLabel}>{t('rides.drop')}</Text>{ride.completed_at && <Text style={styles.bookingDetailTime}>{formatRideArrivalTime(ride.completed_at, i18n.language)}</Text>}</View><Text style={styles.bookingDetailValue}>{ride.drop_address}</Text></View></View></View>
-        <View style={styles.bookingDetailsSection}><Text style={styles.bookingDetailsSectionTitle}>{t('rides.fareDetails')}</Text><View style={styles.bookingFareGrid}><View style={styles.bookingFareTile}><Text style={styles.bookingDetailLabel}>{t('rides.customerCharge')}</Text><Text style={styles.bookingDetailAmountValue}>{fareDisplay.isFree ? t('rides.freeRideAmount') : formatFare(fareDisplay.customerCharge ?? 0)}</Text></View>{fareDisplay.finalFare != null && <View style={styles.bookingFareTile}><Text style={styles.bookingDetailLabel}>{t('rides.finalFare')}</Text><Text style={styles.bookingDetailAmountValue}>{formatFare(fareDisplay.finalFare)}</Text></View>}</View>{Number(ride.cancellation_charge ?? 0) > 0 && <View style={styles.bookingDetailAmount}><Text style={styles.bookingDetailLabel}>{t('rides.cancellationCharge')}</Text><Text style={styles.bookingDetailAmountValue}>{formatFare(Number(ride.cancellation_charge))}</Text></View>}</View>
+        <View style={styles.bookingDetailsSection}>
+          <Text style={styles.bookingDetailsSectionTitle}>{t('rides.fareDetails')}</Text>
+          <View style={styles.bookingFareGrid}>
+            <View style={styles.bookingFareTile}><Text style={styles.bookingDetailLabel}>{t('rides.estimatedFare')}</Text><Text style={styles.bookingDetailAmountValue}>{ride.estimated_fare == null ? '—' : formatFare(Number(ride.estimated_fare))}</Text></View>
+            {fareDisplay.finalFare != null && <View style={styles.bookingFareTile}><Text style={styles.bookingDetailLabel}>{t('rides.finalFare')}</Text><Text style={styles.bookingDetailAmountValue}>{formatFare(fareDisplay.finalFare)}</Text>{ride.status === 'completed' && includedSurcharge > 0 && <Text style={styles.bookingDetailLabel}>{t('rides.nightSurcharge')} {formatFare(includedSurcharge)}</Text>}</View>}
+          </View>
+          {showCustomerCharge && <View style={styles.bookingDetailAmount}><Text style={styles.bookingDetailLabel}>{t('rides.customerCharge')}</Text><Text style={styles.bookingDetailAmountValue}>{fareDisplay.isFree ? t('rides.freeRideAmount') : formatFare(fareDisplay.customerCharge!)}</Text></View>}
+          {Number(ride.cancellation_charge ?? 0) > 0 && <View style={styles.bookingDetailAmount}><Text style={styles.bookingDetailLabel}>{t('rides.cancellationCharge')}</Text><Text style={styles.bookingDetailAmountValue}>{formatFare(Number(ride.cancellation_charge))}</Text></View>}
+        </View>
         <View style={styles.bookingDetailsSection}><Text style={styles.bookingDetailsSectionTitle}>{t('rides.captainDetails')}</Text><View style={styles.bookingCaptainRow}><View style={styles.bookingCaptainAvatar}><Text style={styles.bookingCaptainAvatarText}>👤</Text></View><View style={styles.bookingDetailText}>{captain === undefined ? <Text style={styles.bookingDetailLoading}>{t('login.pleaseWait')}</Text> : captain ? <><Text style={styles.bookingDetailValue}>{captain.fullName}</Text><Text style={styles.bookingDetailLabel}>{captain.vehicleType ? t(`rides.${captain.vehicleType}`) : t('rides.captain')}</Text>{captain.vehiclePlateNumber ? <Text style={styles.bookingDetailLabel}>{t('rides.vehiclePlateNumber', { plate: captain.vehiclePlateNumber })}</Text> : null}</> : <Text style={styles.bookingDetailLabel}>{t('rides.noCaptainAssigned')}</Text>}</View></View></View>
         <View style={styles.bookingDetailsSection}><Text style={styles.bookingDetailsSectionTitle}>{t('rides.ratingGiven')}</Text><View style={styles.bookingRatingRow}>{rating > 0 ? <><Text style={styles.bookingRating}>{'★'.repeat(Math.min(5, rating))}{'☆'.repeat(Math.max(0, 5 - rating))}</Text><Text style={styles.bookingRatingNumber}>{rating}/5</Text></> : <Text style={styles.bookingDetailLabel}>{t('rides.notRatedYet')}</Text>}</View></View>
         {cancelledBeforeCaptainAssignment ? <View style={styles.bookingDetailsSection}><Text style={styles.bookingDetailLabel}>{t('rides.youCancelledThisRide')}</Text></View> : <Pressable accessibilityRole="button" onPress={() => setIssueChatOpen(true)} style={styles.raiseIssueButton}><Text style={styles.raiseIssueButtonText}>{t('rides.raisePaymentIssue')}</Text></Pressable>}
@@ -2355,6 +2417,7 @@ const styles = StyleSheet.create({
   rideOptionsExtraChevron: { color: colors.textMuted, fontFamily: fontFamilySemiBold, fontSize: fontSize.lg },
   paymentPreferenceOptions: { gap: 3, paddingHorizontal: 8 },
   paymentPreferenceOption: { alignItems: 'center', borderColor: 'transparent', borderRadius: radii.md, borderWidth: 1, flexDirection: 'row', gap: 10, minHeight: 58, paddingHorizontal: 8, paddingVertical: 7 },
+  paymentPreferenceOptionDisabled: { opacity: 0.4 },
   paymentPreferenceOptionSelected: { backgroundColor: colors.primaryLight, borderColor: colors.primary },
   paymentPreferenceBadge: { alignItems: 'center', backgroundColor: colors.primaryLight, borderRadius: radii.pill, height: 34, justifyContent: 'center', width: 34 },
   paymentPreferenceUpiBadge: { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 },

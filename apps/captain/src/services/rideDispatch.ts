@@ -458,6 +458,15 @@ export const rideDispatchService = {
     return { ...request, status: ride.status as CaptainActiveRide['status'] };
   },
 
+  async hasCaptainUpdateBlockingRide(): Promise<boolean> {
+    const captainId = await currentUserId();
+    const { data, error } = await requireClient().from('rides').select('id').eq('captain_id', captainId)
+      .or('status.in.(accepted,arrived,in_progress),and(status.eq.completed,payment_status.in.(pending,declared))')
+      .limit(1);
+    if (error) throw error;
+    return (data ?? []).length > 0;
+  },
+
   async getCaptainLatestRide(): Promise<DispatchRide | null> {
     const captainId = await currentUserId();
     const { data, error } = await requireClient().from('rides').select('*').eq('captain_id', captainId).order('requested_at', { ascending: false }).limit(1).maybeSingle();
