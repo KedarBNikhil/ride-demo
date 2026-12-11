@@ -1,3 +1,4 @@
+import { ScheduledMap } from '../components/ScheduledMap';
 import { selectionHaptic } from '../utils/haptics';
 import { HapticPressable as Pressable } from '../components/HapticPressable';
 import { isInsideServiceArea } from '../services/serviceArea';
@@ -30,7 +31,7 @@ import Svg, { Circle, Line, Path } from 'react-native-svg';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { useTranslation } from 'react-i18next';
-import { BadgePercent, CalendarClock, Check, ChevronRight, CircleUserRound, Gift, House, MapPin, MessageCircle, Phone, Tag, Wallet } from 'lucide-react-native';
+import { BadgePercent, CalendarClock, Check, ChevronRight, CircleCheck, CircleUserRound, Gift, House, MapPin, MessageCircle, Phone, Tag, Wallet } from 'lucide-react-native';
 import { PrimaryButton } from '../components/PrimaryButton';
 import { useDialog } from '../components/ThemedDialog';
 import { ScreenHeader, ScreenShell } from '../components/ScreenShell';
@@ -135,9 +136,9 @@ const SearchingMap = React.memo(function SearchingMap({ pickup, searchKey, nearb
     return () => cancelAnimationFrame(frame);
   }, [pickup]);
   return <View style={StyleSheet.absoluteFill}>
-    <MapView ref={mapRef} provider={mapProvider} initialRegion={region} scrollEnabled={false} zoomEnabled={false} rotateEnabled={false} onMapReady={() => { setMapReady(true); if (isValidMapCoordinate(pickup) && mapRef.current) void mapRef.current.pointForCoordinate(pickup).then(setPickupPoint).catch(() => setPickupPoint(null)); }} style={StyleSheet.absoluteFill}>
+    <ScheduledMap ref={mapRef} provider={mapProvider} initialRegion={region} scrollEnabled={false} zoomEnabled={false} rotateEnabled={false} onMapReady={() => { setMapReady(true); if (isValidMapCoordinate(pickup) && mapRef.current) void mapRef.current.pointForCoordinate(pickup).then(setPickupPoint).catch(() => setPickupPoint(null)); }} style={StyleSheet.absoluteFill}>
       {nearbyCaptains.slice(0, 3).map((captain) => <SearchingCaptainMarker key={captain.id} captain={captain} />)}
-    </MapView>
+    </ScheduledMap>
     {pickupPoint && <View pointerEvents="none" style={{ position: 'absolute', left: pickupPoint.x, top: pickupPoint.y }}>
       {[0, 0.0857].map((delay) => <Animated.View key={delay} style={[styles.searchingLandingRing, { opacity: bouncePhase.interpolate({ inputRange: [0, 0.64 + delay, 0.66 + delay, 1], outputRange: [0, 0, 0.55, 0], extrapolate: 'clamp' }), transform: [{ scale: bouncePhase.interpolate({ inputRange: [0, 0.64 + delay, 1], outputRange: [0.3, 0.3, delay ? 2.6 : 3.2], extrapolate: 'clamp' }) }] }]} />)}
       <Animated.View style={[styles.searchingLandingShadow, { opacity: bouncePhase.interpolate({ inputRange: [0, 0.13, 0.4, 0.65, 1], outputRange: [0.45, 0.45, 0.18, 0.45, 0.45] }), transform: [{ scale: bouncePhase.interpolate({ inputRange: [0, 0.13, 0.4, 0.65, 1], outputRange: [1, 1, 0.55, 1, 1] }) }] }]} />
@@ -180,13 +181,24 @@ function hasUsableRouteQuote(quote: RouteQuote | undefined): quote is RouteQuote
   );
 }
 
-function getCustomerFareDisplay({ kind, passengerCount, routeQuote, promotion, backendRide }: { kind: RideKind; passengerCount: number; routeQuote?: RouteQuote; promotion?: CustomerPromotionStatus | null; backendRide?: DispatchRide | null }): CustomerFareDisplay {
+function getCustomerFareDisplay({ kind, passengerCount, routeQuote, promotion, backendRide, pickupCoordinate, dropCoordinate }: { kind: RideKind; passengerCount: number; routeQuote?: RouteQuote; promotion?: CustomerPromotionStatus | null; backendRide?: DispatchRide | null; pickupCoordinate?: Coordinate; dropCoordinate?: Coordinate }): CustomerFareDisplay {
   const routeDistanceMeters = backendRide?.pricing_distance_meters ?? backendRide?.trip_distance_meters ?? routeQuote?.distanceMeters ?? null;
   const calculatedEstimate = routeQuote && hasUsableRouteQuote(routeQuote)
     ? calculateFare({ rideType: kind, passengerCount: kind === 'bike' ? 1 : passengerCount, tripDistanceMeters: routeQuote.distanceMeters }).total
     : null;
   const originalEstimatedFare = backendRide ? Number(backendRide.estimated_fare ?? calculatedEstimate ?? 0) : calculatedEstimate;
-  const promotionAvailable = Boolean(promotion?.promotion_enabled && promotion.remaining_free_rides > 0 && routeDistanceMeters != null && routeDistanceMeters <= promotion.maximum_free_distance_meters);
+  let eligibilityDistance = routeDistanceMeters;
+  if (promotion?.policy_code === 'staging-pilot-first-radius-20261214') {
+    eligibilityDistance = null;
+    if (pickupCoordinate && dropCoordinate) {
+      const rad = Math.PI / 180;
+      const latDelta = (dropCoordinate.latitude - pickupCoordinate.latitude) * rad;
+      const lonDelta = (dropCoordinate.longitude - pickupCoordinate.longitude) * rad;
+      const h = Math.sin(latDelta / 2) ** 2 + Math.cos(pickupCoordinate.latitude * rad) * Math.cos(dropCoordinate.latitude * rad) * Math.sin(lonDelta / 2) ** 2;
+      eligibilityDistance = 12742000 * Math.asin(Math.sqrt(Math.min(1, Math.max(0, h))));
+    }
+  }
+  const promotionAvailable = Boolean(promotion?.promotion_enabled && promotion.remaining_free_rides > 0 && eligibilityDistance != null && eligibilityDistance <= promotion.maximum_free_distance_meters);
   const isFree = backendRide ? backendRide.customer_charge_type === 'free' && Number(backendRide.customer_charge_amount ?? 0) === 0 : promotionAvailable;
   const finalFare = backendRide?.final_fare == null ? null : Number(backendRide.final_fare);
   return { originalEstimatedFare, customerCharge: backendRide ? Number(backendRide.customer_charge_amount ?? finalFare ?? originalEstimatedFare ?? 0) : isFree ? 0 : originalEstimatedFare, finalFare, routeDistanceMeters, isFree, promotionAvailable };
@@ -1002,7 +1014,7 @@ function LocationField({ inputRef, active, editing, showCaret, icon, label, valu
   inputRef: React.RefObject<TextInput | null>; active: boolean; editing: boolean; showCaret: boolean; icon: string; label: string; value: string; placeholder: string; onActivate: () => void; onFocus: () => void; onBlur: () => void; onChangeText: (value: string) => void; onSubmitEditing: () => void; drop?: boolean;
 }) {
   const preview = Boolean(value) && !editing;
-  return <View style={[styles.locationField, active && styles.locationFieldActive]}><View style={[styles.locationFieldDot, drop && styles.locationFieldDotDrop]}><Text style={[styles.locationFieldDotText, drop && styles.locationFieldDotTextDrop]}>{icon}</Text></View><View style={styles.locationFieldTextWrap}><Text style={styles.locationFieldLabel}>{label}</Text>{preview ? <Pressable accessibilityRole="button" accessibilityLabel={`${label}: ${value}`} onPress={onActivate} style={styles.locationFieldPreview}><Text numberOfLines={1} ellipsizeMode="tail" style={styles.locationFieldPreviewText}>{value}</Text>{showCaret && <LocationFieldCaret />}</Pressable> : <TextInput ref={inputRef} value={value} onFocus={onFocus} onBlur={onBlur} onChangeText={onChangeText} onSubmitEditing={onSubmitEditing} placeholder={placeholder} placeholderTextColor={colors.textMuted} style={styles.locationFieldInput} returnKeyType="done" />}</View></View>;
+  return <View style={[styles.locationField, active && styles.locationFieldActive]}><View style={[styles.locationFieldDot, drop && styles.locationFieldDotDrop]}><Text style={[styles.locationFieldDotText, drop && styles.locationFieldDotTextDrop]}>{icon}</Text></View><View style={styles.locationFieldTextWrap}><Text style={styles.locationFieldLabel}>{label}</Text>{preview ? <Pressable accessibilityRole="button" accessibilityLabel={`${label}: ${value}`} onPress={onActivate} style={styles.locationFieldPreview}><Text numberOfLines={1} ellipsizeMode="tail" style={styles.locationFieldPreviewText}>{value}</Text>{showCaret && <LocationFieldCaret />}</Pressable> : <TextInput ref={inputRef} value={value} selectTextOnFocus onFocus={onFocus} onBlur={onBlur} onChangeText={onChangeText} onSubmitEditing={onSubmitEditing} placeholder={placeholder} placeholderTextColor={colors.textMuted} style={styles.locationFieldInput} returnKeyType="done" />}</View></View>;
 }
 
 function LocationFieldCaret() {
@@ -1065,7 +1077,7 @@ function PinDropPicker({ target, initialCoordinate, initialAddress, requiresManu
   };
 
   return <SafeAreaView style={styles.pinPickerSafe} edges={['top', 'left', 'right']}>
-    <MapView
+    <ScheduledMap
       ref={mapRef}
       provider={mapProvider}
       initialRegion={{ ...coordinate, latitudeDelta: 0.012, longitudeDelta: 0.012 }}
@@ -1082,7 +1094,7 @@ function PinDropPicker({ target, initialCoordinate, initialAddress, requiresManu
       style={StyleSheet.absoluteFill}
     >
       {userLocation && <LiveLocationMarker coordinate={userLocation} />}
-    </MapView>
+    </ScheduledMap>
     <View pointerEvents="none" style={styles.fixedPinWrap}><View style={styles.fixedPin}><Text style={styles.fixedPinText}>●</Text></View><View style={styles.fixedPinStem} /></View>
     <Pressable accessibilityRole="button" accessibilityLabel={t('actions.back')} onPress={onBack} style={[styles.pinPickerBack, shadows.card]}><Text style={styles.pinPickerBackText}>‹</Text></Pressable>
     <View style={styles.pinPickerGps}><MapGpsButton accessibilityLabel={t('home.recenter')} disabled={gpsLoading} onPress={() => { void centerOnCurrentLocation(); }} /></View>
@@ -1166,6 +1178,8 @@ export function RideTypeScreen({
   const [offersLoading, setOffersLoading] = useState(false);
   const [offersError, setOffersError] = useState(false);
   const [selectedOffer, setSelectedOffer] = useState<TargetedOffer | undefined>(ride.selectedOffer);
+  const [promotion, setPromotion] = useState<CustomerPromotionStatus | null>(null);
+  useEffect(() => { let active = true; void rideDispatchService.getCustomerPromotionStatus().then((value) => { if (active) setPromotion(value); }).catch(() => { if (active) setPromotion(null); }); return () => { active = false; }; }, []);
   useEffect(() => { if (offersOpen) { setOffersLoading(true); setOffersError(false); void rideDispatchService.getTargetedOffers().then(setOffers).catch(() => { setOffers([]); setOffersError(true); }).finally(() => setOffersLoading(false)); } }, [offersOpen]);
   const [nearbyPickup, setNearbyPickup] = useState<{ key: string; places: NearbyPlace[] } | null>(null);
   const [nearbyDrop, setNearbyDrop] = useState<{ key: string; places: NearbyPlace[] } | null>(null);
@@ -1249,8 +1263,8 @@ export function RideTypeScreen({
     return () => clearTimeout(timer);
   }, [unavailableMessage]);
   const options: Array<{ kind: RideKind; fareDisplay: CustomerFareDisplay; eta: number }> = [
-    { kind: 'bike', fareDisplay: applyTargetedOffer(getCustomerFareDisplay({ kind: 'bike', passengerCount: 1, routeQuote, promotion: null }), selectedOffer), eta: 3 },
-    { kind: 'auto', fareDisplay: applyTargetedOffer(getCustomerFareDisplay({ kind: 'auto', passengerCount: ride.passengerCount, routeQuote, promotion: null }), selectedOffer), eta: 5 },
+    { kind: 'bike', fareDisplay: applyTargetedOffer(getCustomerFareDisplay({ kind: 'bike', passengerCount: 1, routeQuote, promotion: selectedOffer ? null : promotion, pickupCoordinate: ride.pickupCoordinate, dropCoordinate: ride.dropCoordinate }), selectedOffer), eta: 3 },
+    { kind: 'auto', fareDisplay: applyTargetedOffer(getCustomerFareDisplay({ kind: 'auto', passengerCount: ride.passengerCount, routeQuote, promotion: selectedOffer ? null : promotion, pickupCoordinate: ride.pickupCoordinate, dropCoordinate: ride.dropCoordinate }), selectedOffer), eta: 5 },
   ];
   const selectedFare = options.find((option) => option.kind === selected)?.fareDisplay;
   const offerValid = !selectedOffer || Boolean(selectedFare?.promotionAvailable);
@@ -1284,13 +1298,13 @@ export function RideTypeScreen({
   if (missingLocation) return <View style={styles.bookingRouteRecovery}><ActivityIndicator /></View>;
 
   return <SafeAreaView style={styles.rideOptionsSafe} edges={['top', 'left', 'right']}>
-    <MapView ref={mapRef} provider={mapProvider} initialRegion={NANDYAL} style={StyleSheet.absoluteFill}>
+    <ScheduledMap ref={mapRef} provider={mapProvider} initialRegion={NANDYAL} style={StyleSheet.absoluteFill}>
       <Marker coordinate={pickupCoordinate} pinColor={colors.success} title={t('rides.pickup')} />
       <Marker coordinate={dropCoordinate} pinColor={colors.accent} title={t('rides.drop')} />
       {pickupPoints.map((place, index) => <Marker key={`pickup-${place.id}`} coordinate={place.coordinate} title={place.name} onPress={() => chooseNearbyPoint('pickup', place)}><View style={[styles.nearbyMarker, styles.nearbyPickupMarker]}><Text style={styles.nearbyMarkerText}>{index + 1}</Text></View></Marker>)}
       {dropPoints.map((place, index) => <Marker key={`drop-${place.id}`} coordinate={place.coordinate} title={place.name} onPress={() => chooseNearbyPoint('drop', place)}><View style={styles.nearbyMarker}><Text style={styles.nearbyMarkerText}>{index + 1}</Text></View></Marker>)}
       {routeCoordinates.length > 1 && <Polyline coordinates={routeCoordinates} strokeColor={colors.primaryDark} strokeWidth={5} />}
-    </MapView>
+    </ScheduledMap>
     <View style={styles.rideOptionsTop}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}><Pressable onPress={onBack} accessibilityRole="button" style={[styles.rideOptionsBack, shadows.soft]}><Text style={styles.rideOptionsBackText}>‹</Text></Pressable>
       <View style={[styles.routeSummary, shadows.soft]}><Pressable onPress={() => onEditLocation('pickup')} accessibilityRole="button" style={styles.routeSummaryPlace}><Text style={styles.routeSummaryDot}>●</Text><Text style={styles.routeSummaryText} numberOfLines={1}>{ride.pickup}</Text></Pressable><Text style={styles.routeSummaryArrow}>→</Text><Pressable onPress={() => onEditLocation('drop')} accessibilityRole="button" style={styles.routeSummaryPlace}><Text style={[styles.routeSummaryDot, styles.routeSummaryDropDot]}>●</Text><Text style={styles.routeSummaryText} numberOfLines={1}>{ride.drop}</Text></Pressable></View></View>
@@ -1336,7 +1350,7 @@ export function RideTypeScreen({
       </View>
     </View>
     {paymentPickerOpen && <PaymentSheet selected={ride.paymentPreference} onClose={() => setPaymentPickerOpen(false)} onSelect={(preference) => { onPaymentPreferenceChange(preference); setPaymentPickerOpen(false); }} />}
-    {offersOpen && <OffersSheet offers={offers} loading={offersLoading} error={offersError} selectedOffer={selectedOffer} selectedFare={selectedFare} onSelect={(offer) => { setSelectedOffer(offer); setOffersOpen(false); }} onClose={() => setOffersOpen(false)} />}
+    {offersOpen && <OffersSheet promotion={promotion} offers={offers} loading={offersLoading} error={offersError} selectedOffer={selectedOffer} selectedFare={selectedFare} onSelect={(offer) => setSelectedOffer(offer)} onClose={() => setOffersOpen(false)} />}
   </SafeAreaView>;
 }
 
@@ -1346,12 +1360,12 @@ function PaymentSheet({ selected, onClose, onSelect }: { selected?: PaymentPrefe
   return <Modal transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}><View style={styles.fullScreenSheetOverlay}><Pressable onPress={onClose} style={StyleSheet.absoluteFill} /><View style={[styles.modalActionSheet, { paddingBottom: Math.max(22, bottom + 16) }, shadows.card, styles.modalSheetSurface]}><View style={styles.modalSheetHandle} /><View style={styles.offersHeader}><Text style={styles.offersTitle}>Payment method</Text><Pressable onPress={onClose}><Text style={styles.offersClose}>×</Text></Pressable></View><PaymentPreferenceOption selected={selected !== 'upi'} label={t('rides.cash')} detail={t('rides.cashPreferenceDetail')} onPress={() => onSelect('cash')} /><PaymentPreferenceOption selected={selected === 'upi'} label={t('rides.payOnline')} detail={t('rides.payOnlinePreferenceDetail')} badge="₹" onPress={() => onSelect('upi')} /></View></View></Modal>;
 }
 
-function OffersSheet({ onClose, offers, loading, error, selectedOffer, selectedFare, onSelect }: { onClose: () => void; offers: TargetedOffer[]; loading: boolean; error: boolean; selectedOffer?: TargetedOffer; selectedFare?: CustomerFareDisplay; onSelect: (offer?: TargetedOffer) => void }) {
+function OffersSheet({ onClose, offers, loading, error, selectedOffer, selectedFare, onSelect, promotion }: { onClose: () => void; promotion: CustomerPromotionStatus | null; offers: TargetedOffer[]; loading: boolean; error: boolean; selectedOffer?: TargetedOffer; selectedFare?: CustomerFareDisplay; onSelect: (offer?: TargetedOffer) => void }) {
   const tr = useCustomerText();
-  const { i18n } = useTranslation();
+  const { t, i18n } = useTranslation();
   const te = i18n.language?.startsWith('te');
   const { bottom } = useSafeAreaInsets();
-  return <Modal transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}><View style={styles.fullScreenSheetOverlay}><Pressable onPress={onClose} style={StyleSheet.absoluteFill} /><View style={[styles.offersSheet, { paddingBottom: Math.max(22, bottom + 16) }, shadows.card, styles.modalSheetSurface]}><View style={styles.modalSheetHandle} /><View style={styles.offersHeader}><Text style={styles.offersTitle}>{tr('Offers')}</Text><Pressable onPress={onClose}><Text style={styles.offersClose}>×</Text></Pressable></View>{selectedOffer && <Pressable accessibilityRole="button" onPress={() => onSelect(undefined)}><Text style={styles.couponApply}>{te ? 'ఆఫర్ తీసివేయండి' : 'Remove offer'}</Text></Pressable>}<ScrollView>{!loading && !error && offers.map((offer) => { const applicable = selectedFare ? applyTargetedOffer({ ...selectedFare, promotionAvailable: false }, offer).promotionAvailable : false; const chosen = selectedOffer?.assignment_id === offer.assignment_id; return <Pressable key={offer.assignment_id} accessibilityRole="button" disabled={!applicable && !chosen} onPress={() => onSelect(chosen ? undefined : offer)} style={[styles.couponCard, chosen && styles.couponCardSelected, !applicable && !chosen && { opacity: 0.55 }]}><Text style={styles.couponTitle}>{offer.name}</Text><Text style={styles.couponCopy}>{offer.discount_type === 'free_ride' ? (te ? 'ఉచిత ప్రయాణం' : 'Free ride') : `${offer.percentage}% ${te ? 'తగ్గింపు' : 'off'}${offer.maximum_discount != null ? ` (${te ? 'గరిష్ఠం' : 'up to'} ${formatFare(Number(offer.maximum_discount))})` : ''}`} · {offer.remaining_uses} {te ? 'మిగిలినవి' : 'remaining'}</Text><Text style={styles.couponCopy}>{chosen ? (te ? 'ఎంచుకున్నారు · తీసివేయడానికి నొక్కండి' : 'Selected · tap to remove') : applicable ? (te ? 'వర్తింపజేయడానికి నొక్కండి' : 'Tap to apply') : (te ? 'ఈ ప్రయాణానికి వర్తించదు' : 'Not eligible for this ride')}</Text></Pressable>; })}{loading ? <Text style={styles.noCoupons}>{te ? 'లోడ్ అవుతోంది…' : 'Loading offers…'}</Text> : error ? <Text style={styles.noCoupons}>{te ? 'ఆఫర్లను లోడ్ చేయలేకపోయాం. మళ్లీ ప్రయత్నించండి.' : 'Could not load offers. Please try again.'}</Text> : !offers.length && <Text style={styles.noCoupons}>{tr('No coupons are available currently.')}</Text>}</ScrollView></View></View></Modal>;
+  return <Modal transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}><View style={styles.fullScreenSheetOverlay}><Pressable onPress={onClose} style={StyleSheet.absoluteFill} /><View style={[styles.offersSheet, { paddingBottom: Math.max(22, bottom + 16) }, shadows.card, styles.modalSheetSurface]}><View style={styles.modalSheetHandle} /><View style={styles.offersHeader}><Text style={styles.offersTitle}>{tr('Offers')}</Text><Pressable onPress={onClose}><Text style={styles.offersClose}>×</Text></Pressable></View>{selectedOffer && <Pressable accessibilityRole="button" onPress={() => onSelect(undefined)}><Text style={styles.couponApply}>{te ? 'ఆఫర్ తీసివేయండి' : 'Remove offer'}</Text></Pressable>}<ScrollView><DetailedPromotionOfferCard promotion={promotion} t={t} automaticallyApplied={!selectedOffer && Boolean(selectedFare?.promotionAvailable)} />{!loading && !error && offers.map((offer) => { const applicable = selectedFare ? applyTargetedOffer({ ...selectedFare, promotionAvailable: false }, offer).promotionAvailable : false; const chosen = selectedOffer?.assignment_id === offer.assignment_id; return <Pressable key={offer.assignment_id} accessibilityRole="radio" accessibilityState={{ checked: chosen, disabled: !applicable && !chosen }} disabled={!applicable && !chosen} onPress={() => onSelect(chosen ? undefined : offer)} style={[styles.couponCard, chosen && styles.couponCardSelected, !applicable && !chosen && { opacity: 0.55 }]}><View style={styles.offerChoiceHeading}><Text style={styles.couponTitle}>{offer.name}</Text>{chosen && <CircleCheck size={21} color={colors.primaryDark} />}</View><Text style={styles.couponCopy}>{offer.discount_type === 'free_ride' ? (te ? 'ఉచిత ప్రయాణం' : 'Free ride') : `${offer.percentage}% ${te ? 'తగ్గింపు' : 'off'}${offer.maximum_discount != null ? ` (${te ? 'గరిష్ఠం' : 'up to'} ${formatFare(Number(offer.maximum_discount))})` : ''}`} · {offer.remaining_uses} {te ? 'మిగిలినవి' : 'remaining'}</Text><Text style={styles.couponCopy}>{chosen ? (te ? 'ఎంచుకున్నారు · తీసివేయడానికి నొక్కండి' : 'Selected · tap to remove') : applicable ? (te ? 'వర్తింపజేయడానికి నొక్కండి' : 'Tap to apply') : (te ? 'ఈ ప్రయాణానికి వర్తించదు' : 'Not eligible for this ride')}</Text></Pressable>; })}{loading ? <Text style={styles.noCoupons}>{te ? 'లోడ్ అవుతోంది…' : 'Loading offers…'}</Text> : error ? <Text style={styles.noCoupons}>{te ? 'ఆఫర్లను లోడ్ చేయలేకపోయాం. మళ్లీ ప్రయత్నించండి.' : 'Could not load offers. Please try again.'}</Text> : !offers.length && !(promotion?.promotion_enabled && promotion.remaining_free_rides > 0) && <Text style={styles.noCoupons}>{tr('No coupons are available currently.')}</Text>}</ScrollView></View></View></Modal>;
 }
 
 function PaymentPreferenceOption({ selected, label, detail, badge, onPress }: { selected: boolean; label: string; detail: string; badge?: string; onPress: () => void }) {
@@ -1433,12 +1447,22 @@ function Chip({ label }: { label: string }) {
 
 function PromotionOfferCard({ promotion, t, compact = false, strip = false }: { promotion: CustomerPromotionStatus | null; t: (key: string, options?: Record<string, unknown>) => string; compact?: boolean; strip?: boolean }) {
   if (!promotion?.promotion_enabled || promotion.remaining_free_rides <= 0) return null;
+  if (promotion.policy_code === 'staging-pilot-first-radius-20261214') return <View style={strip ? styles.promotionStrip : [styles.promotionCard, compact && styles.promotionCardCompact]}><Text style={strip ? styles.promotionStripText : styles.promotionDetail}>{t('rides.pilotRadiusOffer', { distance: promotion.maximum_free_distance_meters / 1000 })}</Text></View>;
   if (strip) return <View style={styles.promotionStrip}><Text style={styles.promotionStripAccent}>●</Text><Text style={styles.promotionStripText} numberOfLines={2}>{t('rides.freeOfferCompact', { remaining: promotion.remaining_free_rides, distance: promotion.maximum_free_distance_meters / 1000 })}</Text></View>;
   return <View style={[styles.promotionCard, compact && styles.promotionCardCompact]}><Text style={styles.promotionTitle}>{t('rides.freeOfferActive')}</Text><Text style={styles.promotionDetail}>{t('rides.freeOfferSummary', { remaining: promotion.remaining_free_rides, maximum: promotion.maximum_free_rides, distance: promotion.maximum_free_distance_meters / 1000 })}</Text></View>;
 }
 
+function DetailedPromotionOfferCard({ promotion, t, automaticallyApplied = false }: { promotion: CustomerPromotionStatus | null; t: (key: string, options?: Record<string, unknown>) => string; automaticallyApplied?: boolean }) {
+  if (!promotion?.promotion_enabled || promotion.remaining_free_rides <= 0) return null;
+  const description = promotion.policy_code === 'staging-pilot-first-radius-20261214'
+    ? t('rides.pilotRadiusOffer', { distance: promotion.maximum_free_distance_meters / 1000 })
+    : t('rides.freeOfferSummary', { remaining: promotion.remaining_free_rides, maximum: promotion.maximum_free_rides, distance: promotion.maximum_free_distance_meters / 1000 });
+  return <View style={[styles.offerPromotionCard, automaticallyApplied && styles.offerPromotionCardApplied]}><View style={styles.offerPromotionIcon}><Gift size={25} color={colors.success} strokeWidth={2} /></View><View style={styles.offerPromotionBody}><View style={styles.offerPromotionHeading}><Text style={styles.offerPromotionTitle}>{t('rides.assignedFreeRide')}</Text><View style={styles.offerPromotionBadge}>{automaticallyApplied && <CircleCheck size={14} color={colors.success} />}<Text style={styles.offerPromotionBadgeText}>{t(automaticallyApplied ? 'rides.offerAutomaticallyApplied' : 'rides.offerAvailable')}</Text></View></View><Text style={styles.offerPromotionDescription}>{description}</Text></View></View>;
+}
+
 export function CustomerOffersScreen({ onBack }: { onBack: () => void }) {
   const { t, i18n } = useTranslation();
+  const [promotion, setPromotion] = useState<CustomerPromotionStatus | null>(null);
   const [offers, setOffers] = useState<TargetedOffer[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -1446,12 +1470,14 @@ export function CustomerOffersScreen({ onBack }: { onBack: () => void }) {
     let active = true;
     setLoading(true);
     setError(false);
+    void rideDispatchService.getCustomerPromotionStatus().then((value) => { if (active) setPromotion(value); }).catch(() => { if (active) setPromotion(null); });
     void rideDispatchService.getTargetedOffers().then((result) => { if (active) setOffers(result); }).catch(() => { if (active) { setOffers([]); setError(true); } }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, []));
   const te = i18n.language?.startsWith('te');
   return <ScreenShell back={onBack} title={t('rides.offers')}>
-    {loading ? <Text style={styles.offersEmpty}>{t('login.pleaseWait')}</Text> : error ? <Text style={styles.offersEmpty}>{te ? 'ఆఫర్లను లోడ్ చేయలేకపోయాం. మళ్లీ ప్రయత్నించండి.' : 'Could not load offers. Please try again.'}</Text> : offers.length === 0 ? <Text style={styles.offersEmpty}>{te ? 'ప్రస్తుతం ఆఫర్లు అందుబాటులో లేవు.' : 'No offers are available currently.'}</Text> : offers.map((offer) => <View key={offer.assignment_id} style={styles.profileOfferCard}>
+    <DetailedPromotionOfferCard promotion={promotion} t={t} />
+    {loading ? <Text style={styles.offersEmpty}>{t('login.pleaseWait')}</Text> : error ? <Text style={styles.offersEmpty}>{te ? 'ఆఫర్లను లోడ్ చేయలేకపోయాం. మళ్లీ ప్రయత్నించండి.' : 'Could not load offers. Please try again.'}</Text> : offers.length === 0 && !(promotion?.promotion_enabled && promotion.remaining_free_rides > 0) ? <Text style={styles.offersEmpty}>{te ? 'ప్రస్తుతం ఆఫర్లు అందుబాటులో లేవు.' : 'No offers are available currently.'}</Text> : offers.map((offer) => <View key={offer.assignment_id} style={styles.profileOfferCard}>
       <View style={styles.profileOfferBody}>
         <View style={styles.profileOfferIcon}>{offer.discount_type === 'free_ride' ? <Gift size={30} color={colors.primaryDark} /> : <BadgePercent size={32} color={colors.primaryDark} />}</View>
         <View style={styles.profileOfferContent}>
@@ -1503,7 +1529,7 @@ export function BookingConfirmScreen({
   useEffect(() => { void rideDispatchService.getCustomerPromotionStatus().then(setPromotion).catch(() => setPromotion(null)); }, []);
   useEffect(() => { if (missingLocation) onInvalidRoute(missingLocation); }, [missingLocation, onInvalidRoute]);
   const selectedOffer = offers?.find((offer) => offer.assignment_id === ride.selectedOffer?.assignment_id);
-  const fareDisplay = applyTargetedOffer(getCustomerFareDisplay({ kind: ride.kind, passengerCount: ride.passengerCount, routeQuote, promotion }), selectedOffer);
+  const fareDisplay = applyTargetedOffer(getCustomerFareDisplay({ kind: ride.kind, passengerCount: ride.passengerCount, routeQuote, promotion: selectedOffer ? null : promotion, pickupCoordinate: ride.pickupCoordinate, dropCoordinate: ride.dropCoordinate }), selectedOffer);
   const offerReady = !ride.selectedOffer || Boolean(selectedOffer && fareDisplay.promotionAvailable);
   const book = async () => {
     if (bookingRef.current || !offerReady) return;
@@ -1858,11 +1884,11 @@ export function RideConfirmedScreen({ ride, openCancellation, onCancellationOpen
   const captainFinishingNearbyRide = liveStatus === 'accepted' && Boolean(liveRide?.queued_after_ride_id);
 
   return <SafeAreaView style={styles.assignedSafe} edges={['top', 'left', 'right']}>
-    <MapView ref={mapRef} provider={mapProvider} initialRegion={NANDYAL} style={StyleSheet.absoluteFill}>
+    <ScheduledMap ref={mapRef} provider={mapProvider} initialRegion={NANDYAL} style={StyleSheet.absoluteFill}>
       <Marker coordinate={pickup} pinColor={colors.success} title={t('rides.pickup')} />
       {displayedApproachRoute.length > 1 && <Polyline coordinates={displayedApproachRoute} strokeColor={colors.primaryDark} strokeWidth={5} />}
       {displayedCaptainCoordinate && <Marker.Animated coordinate={displayedCaptainCoordinate}><View style={styles.liveCaptainMarker}><VehicleIcon kind={vehicleType ?? ride.kind} size={28} /></View></Marker.Animated>}
-    </MapView>
+    </ScheduledMap>
     <Pressable onPress={onHome} accessibilityRole="button" style={[styles.assignedBack, shadows.soft]}><Text style={styles.rideOptionsBackText}>‹</Text></Pressable>
     <DraggableMapSheet bottom={tabBarHeight} collapsedHeight={280} maxHeight={windowHeight} style={[styles.assignedSheet, shadows.card]} contentContainerStyle={[styles.assignedSheetContent, { paddingBottom: 24 + bottomInset }]}>
       {!inProgress && <View style={styles.rideStatusHeader}><View style={styles.rideStatusIcon}>{arrived ? <MapPin size={21} color={colors.primaryDark} /> : <Check size={21} color={colors.primaryDark} />}</View><View style={styles.rideStatusText}><Text style={styles.bookingStatus}>{arrived ? t('rides.hereTitle') : liveStatus === 'accepted' ? t('rides.bookedMessage') : t('rides.searchingSubtitle')}</Text><Text style={styles.assignedSubtitle}>{t(arrived ? 'rides.hereSubtitle' : 'rides.confirmedTitle')}</Text></View></View>}
@@ -2161,6 +2187,15 @@ const styles = StyleSheet.create({
   profileOfferBadgeText: { color: colors.primaryDark, fontFamily: fontFamilySemiBold, fontSize: fontSize.xs },
   profileOfferFooter: { borderTopColor: colors.border, borderTopWidth: 1, gap: 4, marginTop: 12, paddingTop: 10 },
   profileOfferFooterText: { color: colors.textSecondary, fontFamily, fontSize: fontSize.sm },
+  offerPromotionCard: { alignItems: 'flex-start', backgroundColor: '#F7FCF8', borderColor: '#C8E7D1', borderRadius: radii.md, borderWidth: 1, flexDirection: 'row', gap: 12, padding: 14, marginBottom: 12 },
+  offerPromotionCardApplied: { backgroundColor: colors.primaryLight, borderColor: colors.primaryDark, borderWidth: 2 },
+  offerPromotionIcon: { alignItems: 'center', backgroundColor: '#E0F5E4', borderRadius: 12, height: 46, justifyContent: 'center', width: 46 },
+  offerPromotionBody: { flex: 1, gap: 8 },
+  offerPromotionHeading: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'space-between' },
+  offerPromotionTitle: { color: colors.textPrimary, fontFamily: fontFamilyExtraBold, fontSize: fontSize.md },
+  offerPromotionBadge: { alignItems: 'center', backgroundColor: '#DCF4DF', borderRadius: radii.pill, flexDirection: 'row', gap: 4, paddingHorizontal: 8, paddingVertical: 5 },
+  offerPromotionBadgeText: { color: colors.success, fontFamily: fontFamilyBold, fontSize: fontSize.xs },
+  offerPromotionDescription: { color: colors.textPrimary, fontFamily, fontSize: fontSize.sm, lineHeight: 20 },
   promotionCard: { backgroundColor: colors.successLight, borderColor: colors.success, borderRadius: radii.md, borderWidth: 1, gap: 3, padding: 12 },
   promotionCardCompact: { padding: 10 },
   promotionTitle: { color: colors.success, fontFamily, fontSize: fontSize.sm, fontWeight: '800' },
@@ -2312,6 +2347,7 @@ const styles = StyleSheet.create({
   couponApply: { color: colors.primary, fontFamily: fontFamilyExtraBold, fontSize: fontSize.sm },
   couponCard: { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, gap: 3, padding: 14 },
   couponCardSelected: { backgroundColor: colors.primaryLight, borderColor: colors.primaryDark, borderWidth: 2 },
+  offerChoiceHeading: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
   offersToggleSelected: { backgroundColor: colors.primaryLight, borderColor: colors.primaryDark, borderWidth: 2 },
   couponTitle: { color: colors.textPrimary, fontFamily: fontFamilyBold, fontSize: fontSize.md }, couponCopy: { color: colors.textSecondary, fontFamily: fontFamilyMedium, fontSize: fontSize.sm }, noCoupons: { color: colors.textSecondary, fontFamily: fontFamilyMedium, fontSize: fontSize.md, paddingVertical: 28, textAlign: 'center' },
   rideOffersButton: { alignItems: 'center', alignSelf: 'stretch', justifyContent: 'center', paddingHorizontal: 16 },

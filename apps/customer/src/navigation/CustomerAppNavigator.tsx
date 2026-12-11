@@ -123,7 +123,8 @@ export function CustomerAppNavigator() {
   const reconcileCurrentCustomerRide = useCallback(async (): Promise<DispatchRide | null> => {
     if (!customerSessionReady || !hasCustomerSession || bookingInProgressRef.current) return null;
     if (activeRideSyncRef.current) { customerRideSyncPendingRef.current = true; return activeRideSyncRef.current; }
-    setCustomerRideResolution('resolving');
+    // Preserve the last confirmed state during background refreshes. Initial
+    // session resolution still starts as resolving, and booking rechecks the server.
     const generation = rideSyncGenerationRef.current;
     const isStale = () => generation !== rideSyncGenerationRef.current || bookingInProgressRef.current;
     const sync = (async () => {
