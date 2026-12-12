@@ -343,7 +343,7 @@
     "vehicle": "AP {{district}} TX {{number}}"
   },
   "captain": {
-    "incentives": { "title": "Bonus", "description": "See bonuses available to you by target period.", "daily": "Daily", "weekly": "Weekly", "monthly": "Monthly", "comingSoon": "Bonus campaigns coming soon", "comingSoonBody": "Your bonus campaigns will appear here when this feature is ready." },
+    "incentives": { "title": "Bonus", "description": "See bonuses available to you by target period.", "daily": "Daily", "weekly": "Weekly", "monthly": "Monthly", "comingSoon": "Bonus campaigns coming soon", "comingSoonBody": "Your bonus campaigns will appear here when this feature is ready.", "signupTitle": "Signup bonus", "ongoing": "No expiry", "signupDescription": "Complete 10 eligible rides to earn ₹100.", "rideCount": "{{count}} / 10 rides", "notEarned": "Not yet earned", "underReview": "On hold for ride review", "reviewRides": "{{count}} ride(s) awaiting review", "launchTitle": "Launch day · 14 Dec", "launchDescription": "₹10 per eligible ride, up to ₹100.", "pendingAmount": "{{amount}} pending approval", "availableAmount": "{{amount}} available in wallet", "paidRequested": "{{amount}} paid or cash-out requested", "loadError": "Unable to load bonuses right now.", "retry": "Try again", "noOffers": "No bonuses available", "noOffersBody": "Available bonus offers will appear here." },
     "trainingRequiredMessage": "Complete the mandatory training videos to go online and start earning.",
     "trainingCompleteAction": "Complete training",
     "trainingChecking": "Checking training status…",

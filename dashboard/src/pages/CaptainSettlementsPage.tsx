@@ -48,6 +48,35 @@ function GpsEvidenceDialog({ ride, onClose }: { ride: CaptainRideVerificationRow
 }
 
 type WalletRow = { reason: string; earning_kind: 'wallet_credit' | 'company_ride'; credit_id: string; captain_name: string; ride_id: string; amount_paise: number; credit_status: string; created_at: string; review_note: string | null; cashout_id: string | null; cashout_status: string | null; payout_method: string | null; payout_details: Record<string, string> | null; reference: string | null };
+type CaptainOfferReview = { ride_id: string; captain_id: string; captain_name: string; completed_at: string; reason: string | null };
+function CaptainOfferReviews() {
+  const client = useQueryClient();
+  const queue = useQuery({ queryKey: ['captain-offer-review'], queryFn: async () => {
+    if (!supabase) throw new Error('Backend not configured');
+    const { data, error } = await supabase.rpc('operator_captain_offer_review_queue');
+    if (error) throw error;
+    return (data ?? []) as CaptainOfferReview[];
+  } });
+  const action = useMutation({ mutationFn: async ({ ride, decision, note }: { ride: string; decision: string; note: string }) => {
+    if (!supabase) throw new Error('Backend not configured');
+    const { error } = await supabase.rpc('operator_captain_offer_review', { p_ride: ride, p_decision: decision, p_note: note });
+    if (error) throw error;
+  }, onSuccess: () => { void client.invalidateQueries({ queryKey: ['captain-offer-review'] }); void client.invalidateQueries({ queryKey: ['wallet-bonuses'] }); } });
+  const review = (ride: string, decision: 'eligible' | 'excluded') => {
+    const note = window.prompt('Record the reason for this decision after reviewing the ride and its issues:');
+    if (note?.trim()) action.mutate({ ride, decision, note: note.trim() });
+  };
+  return <section><h2 className="mb-2 text-base font-semibold text-slate-800">Captain offer ride reviews</h2>
+    <p className="mb-3 text-sm text-slate-500">Review flagged rides before counting them toward either captain offer.</p>
+    {action.error && <ErrorBlock error={action.error} />}
+    <Card>{queue.isLoading ? <LoadingBlock /> : queue.error ? <ErrorBlock error={queue.error} /> : <DataTable<CaptainOfferReview> data={queue.data ?? []} emptyMessage="No flagged offer rides." columns={[
+      { header: 'Captain', accessorFn: r => r.captain_name },
+      { header: 'Ride ID', accessorFn: r => r.ride_id },
+      { header: 'Completed', accessorFn: r => r.completed_at, cell: c => formatDateTime(c.getValue<string>()) },
+      { header: 'Reason', accessorFn: r => r.reason ?? 'Review required' },
+      { header: 'Decision', id: 'decision', cell: c => <div className="flex gap-2"><button disabled={action.isPending} onClick={() => review(c.row.original.ride_id, 'eligible')} className="rounded bg-emerald-600 px-2 py-1 text-white">Count ride</button><button disabled={action.isPending} onClick={() => review(c.row.original.ride_id, 'excluded')} className="rounded bg-rose-600 px-2 py-1 text-white">Exclude ride</button></div> },
+    ]} />}</Card></section>;
+}
 function WalletBonusQueue() {
   const queryClient = useQueryClient();
   const queue = useQuery({ queryKey: ['wallet-bonuses'], queryFn: async () => { if (!supabase) throw new Error('Backend not configured'); const { data, error } = await supabase.rpc('operator_wallet_earnings_queue'); if (error) throw error; return (data ?? []) as WalletRow[]; } });
@@ -134,6 +163,7 @@ export function CaptainSettlementsPage() {
 
   return <div className="space-y-6">
     <PageHeader title="Captain Settlements" subtitle="Verify company-payable rides, create a daily manual payout batch, then record bank references." />
+    <CaptainOfferReviews />
     <WalletBonusQueue />
     <RazorpayRidePayments />
     <section><div className="mb-3 flex items-center justify-between"><h2 className="text-base font-semibold text-slate-800">Free/Offer rides verification - Company Payable</h2><select value={verificationFilter} onChange={(e) => setVerificationFilter(e.target.value as typeof verificationFilter)} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"><option value="PENDING">Pending</option><option value="APPROVED">Approved</option><option value="REJECTED">Rejected</option><option value="all">All</option></select></div><Card>{verifications.isLoading ? <LoadingBlock /> : verifications.error ? <ErrorBlock error={verifications.error} /> : <DataTable<CaptainRideVerificationRow> data={verifications.data ?? []} emptyMessage="No company-payable rides in this view." columns={[

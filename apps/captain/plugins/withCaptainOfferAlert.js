@@ -28,7 +28,7 @@ class CaptainOfferAlertService : Service() {
     val nextOffer = intent?.getStringExtra(OFFER_ID) ?: return START_NOT_STICKY; val rideId = intent.getStringExtra(RIDE_ID) ?: return START_NOT_STICKY; val expiresAt = intent.getLongExtra(EXPIRES_AT, 0L)
     if (expiresAt <= System.currentTimeMillis()) { stopSelf(); return START_NOT_STICKY }
     offerId = nextOffer; createChannel(); startForeground(NOTIFICATION_ID, notification(rideId, nextOffer), if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0)
-    showOverlay(rideId, nextOffer, intent.getStringExtra(PICKUP) ?: "Pickup location", intent.getStringExtra(DROP) ?: "Destination", intent.getStringExtra(FARE) ?: "", expiresAt, intent.getStringExtra("pickupDistance"), intent.getStringExtra("tripDistance"))
+    showOverlay(rideId, nextOffer, intent.getStringExtra(PICKUP) ?: "Pickup location", intent.getStringExtra(DROP) ?: "Destination", intent.getStringExtra(FARE) ?: "", expiresAt, intent.getStringExtra("pickupDistance"), intent.getStringExtra("tripDistance"), intent.getStringExtra("rideFare"), intent.getStringExtra("nightSurcharge"))
     player?.release(); player = MediaPlayer.create(this, R.raw.incoming_ride_alert)?.apply { setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build()); isLooping = true; start() }
     handler.removeCallbacks(expiry); handler.postDelayed(expiry, expiresAt - System.currentTimeMillis()); return START_NOT_STICKY
   }
@@ -39,7 +39,7 @@ class CaptainOfferAlertService : Service() {
   private fun actionIntent(rideId: String, offerId: String, action: String): PendingIntent { val intent = Intent(this, CaptainOfferActionReceiver::class.java).setAction(CaptainOfferActionReceiver.ACTION).putExtra(CaptainOfferAlertService.RIDE_ID, rideId).putExtra(CaptainOfferAlertService.OFFER_ID, offerId).putExtra(CaptainOfferActionReceiver.RESPONSE, action); return PendingIntent.getBroadcast(this, (offerId + action).hashCode(), intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE) }
   private fun notification(rideId: String, offerId: String): Notification = NotificationCompat.Builder(this, CHANNEL).setSmallIcon(applicationInfo.icon).setContentTitle("New ride request").setContentText("Respond before this request expires.").setContentIntent(offerIntent(rideId, offerId)).addAction(0, "Reject", actionIntent(rideId, offerId, "reject")).addAction(0, "Accept", actionIntent(rideId, offerId, "accept")).setCategory(NotificationCompat.CATEGORY_CALL).setPriority(NotificationCompat.PRIORITY_MAX).setOngoing(true).setOnlyAlertOnce(true).setAutoCancel(false).build()
   private fun text(value: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply { this.text = value; textSize = size; setTextColor(color); if (bold) setTypeface(typeface, 1); maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }
-  private fun showOverlay(rideId: String, offerId: String, pickup: String, drop: String, fare: String, expiresAt: Long, pickupDistance: String?, tripDistance: String?) {
+  private fun showOverlay(rideId: String, offerId: String, pickup: String, drop: String, fare: String, expiresAt: Long, pickupDistance: String?, tripDistance: String?, rideFare: String?, nightSurcharge: String?) {
     removeOverlay(); if (Build.VERSION.SDK_INT < 23 || !Settings.canDrawOverlays(this)) return
     fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
     fun pill(color: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(24).toFloat() }
@@ -50,6 +50,16 @@ class CaptainOfferAlertService : Service() {
     header.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
     val timerBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(12), dp(6), dp(12), dp(6)); background = pill(Color.rgb(255, 237, 227)) }
     val timer = text("", 22f, Color.rgb(190, 75, 20), true); timer.gravity = Gravity.CENTER; timerBox.addView(timer); timerBox.addView(text("sec", 12f, Color.rgb(190, 75, 20), true)); header.addView(timerBox); root.addView(header)
+    if (!rideFare.isNullOrBlank() && !nightSurcharge.isNullOrBlank()) {
+      fun fareRow(label: String, amount: String, color: Int) {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row.addView(text(label, 14f, color, true), LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(text(amount, 14f, color, true))
+        root.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+      }
+      fareRow("Ride fare", rideFare, ink)
+      fareRow("☾ Night surcharge", "+ $nightSurcharge", Color.rgb(190, 75, 20))
+    }
     timerUpdate?.let(handler::removeCallbacks)
     val tick = object : Runnable { override fun run() { val remaining = kotlin.math.ceil((expiresAt - System.currentTimeMillis()).coerceAtLeast(0L) / 1000.0).toInt(); timer.text = remaining.toString(); if (remaining > 0) handler.postDelayed(this, 1000) } }; timerUpdate = tick; tick.run()
     fun stop(label: String, distance: String?, address: String) { val name = if (distance.isNullOrBlank()) label else "$label · $distance"; root.addView(text(name, 16f, ink, true), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) }); root.addView(text(address, 14f, ink), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(3) }) }
@@ -123,6 +133,8 @@ class CaptainRideMessagingReceiver : ReactNativeFirebaseMessagingReceiver() {
           .putExtra(CaptainOfferAlertService.FARE, offerData["fare"])
           .putExtra("pickupDistance", offerData["pickupDistance"])
           .putExtra("tripDistance", offerData["tripDistance"])
+          .putExtra("rideFare", offerData["rideFare"])
+          .putExtra("nightSurcharge", offerData["nightSurcharge"])
         try {
           if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(alert) else context.startService(alert)
         } catch (error: Exception) {

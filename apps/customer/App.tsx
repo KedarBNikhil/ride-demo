@@ -6,6 +6,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import './src/config/appVariant';
 import { getProductionConfigStatus } from './src/config/productionConfig';
 import { ProductionConfigurationErrorScreen } from './src/components/ProductionConfigurationErrorScreen';
+import { LaunchPreviewGate } from './src/components/LaunchPreviewGate';
 import { configureCrashReporting } from './src/services/crashReporting';
 
 const CustomerAppNavigator = lazy(async () => {
@@ -29,5 +30,5 @@ export default function App() {
   });
   if (!productionConfigStatus.ok) return <ProductionConfigurationErrorScreen onRetry={() => setProductionConfigStatus(getProductionConfigStatus())} />;
   if (!fontsLoaded) return null;
-  return <SafeAreaProvider><StatusBar style="light" /><Suspense fallback={null}><CustomerAppNavigator /></Suspense></SafeAreaProvider>;
+  return <SafeAreaProvider><StatusBar style="light" /><LaunchPreviewGate><Suspense fallback={null}><CustomerAppNavigator /></Suspense></LaunchPreviewGate></SafeAreaProvider>;
 }

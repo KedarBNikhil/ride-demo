@@ -1,8 +1,8 @@
 export const legalOperator = {
-  name: 'Kedar Nikhil',
-  address: '25-254A, Sanjeeva Nagar, Nandyal',
-  privacyEmail: 'kedbnik@gmail.com',
-  supportEmail: 'kedbnik@gmail.com',
+  name: 'Lohabila Systems Private Limited',
+  address: 'Lohabila Systems Private Limited, Nandyal',
+  privacyEmail: 'lohabilasystems.in@gmail.com',
+  supportEmail: 'lohabilasystems.in@gmail.com',
   phone: '9030279703',
   grievanceOfficer: 'Kedar Nikhil',
 } as const;
@@ -24,9 +24,9 @@ Sawaari("Sawaari", "we", "us" or "our") provides a technology platform that enab
 
 Sawaari is operated by:
 
-** [LEGAL ENTITY / OPERATOR NAME] ** Kedar Nikhil
-** Registered / Business Address:** 25 - 254A, Sanjeeva Nagar, Nandyal, Andhra Pradesh 518501
-  ** Privacy / Grievance Email:** kedbnik@gmail.com  
+** [LEGAL ENTITY / OPERATOR NAME] ** Lohabila Systems Private Limited
+** Registered / Business Address:** Lohabila Systems Private Limited, Nandyal
+  ** Privacy / Grievance Email:** lohabilasystems.in@gmail.com  
 ** Contact Number:** 9030279703
 
 This Privacy Policy explains what personal data we collect through the Sawaari Customer application, Sawaari Captain application and related services, why we collect it, how it is used and shared, how long it may be retained, and the choices available to users.
@@ -331,7 +331,7 @@ Account deletion does not necessarily require immediate deletion of every histor
 
 Requests may be submitted through functionality provided within Sawaari or by contacting:
 
-** Privacy / Grievance Email:** [EMAIL ADDRESS]
+** Privacy / Grievance Email:** lohabilasystems.in@gmail.com
 
 ---
 
@@ -410,10 +410,10 @@ The effective date displayed at the beginning of this Policy indicates the curre
 Questions, grievances or requests concerning this Privacy Policy or Sawaari's handling of personal data may be directed to:
 
   ** Grievance Officer:** Kedar Nikhil
-    ** Operator:** Kedar Nikhil
-      ** Email:** kedbnik@gmail.com  
+    ** Operator:** Lohabila Systems Private Limited
+      ** Email:** lohabilasystems.in@gmail.com  
 ** Telephone:** 9030279703
-  ** Address:** 25 - 254A, Sanjeeva Nagar, Nandyal, Andhra Pradesh 518501
+  ** Address:** Lohabila Systems Private Limited, Nandyal
 
 Users may also have additional statutory remedies available under applicable Indian law.`,
   },
@@ -429,9 +429,9 @@ These Terms and Conditions("Terms") govern access to and use of the Sawaari Cust
 
 Sawaari is operated by:
 
-** [LEGAL ENTITY / OPERATOR NAME] ** Kedar Nikhil
-    ** Address:** 25 - 254A, Sanjeeva Nagar, Nandyal, Andhra Pradesh 518501
-      ** Email:** kedbnik@gmail.com
+** [LEGAL ENTITY / OPERATOR NAME] ** Lohabila Systems Private Limited
+    ** Address:** Lohabila Systems Private Limited, Nandyal
+      ** Email:** lohabilasystems.in@gmail.com
 ** Telephone:** 9030279703
 
 By creating an account or using Sawaari, you agree to these Terms.
@@ -855,10 +855,10 @@ Subject to applicable consumer - protection law and any mandatory statutory foru
   Questions, complaints or grievances may be submitted to:
 
 ** Grievance Officer:** Kedar Nikhil
-    ** Operator:** Kedar Nikhil
-      ** Email:** kedbnik@gmail.com  
+    ** Operator:** Lohabila Systems Private Limited
+      ** Email:** lohabilasystems.in@gmail.com  
 ** Telephone:** 9030279703
-    ** Address:** 25 - 254A, Sanjeeva Nagar, Nandyal, Andhra Pradesh 518501
+    ** Address:** Lohabila Systems Private Limited, Nandyal
 
 Sawaari will endeavour to process grievances in accordance with applicable legal and regulatory requirements.
 

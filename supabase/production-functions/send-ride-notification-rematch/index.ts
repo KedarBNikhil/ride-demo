@@ -149,10 +149,13 @@ async function withCaptainOfferPresentation(notification: RideNotification) {
   if (notification.data.type !== 'ride_offer' || typeof notification.data.rideId !== 'string') return notification;
   const { data, error } = await supabase
     .from('rides')
-    .select('pickup_address, drop_address, estimated_fare, trip_distance_meters')
+    .select('pickup_address, drop_address, estimated_fare, trip_distance_meters, night_surcharge, customer_charge_type')
     .eq('id', notification.data.rideId)
     .maybeSingle();
   if (error || !data) return notification;
+  const total = Number(data.estimated_fare);
+  const surcharge = Number(data.night_surcharge);
+  const hasNightFare = data.customer_charge_type !== 'free' && Number.isFinite(total) && Number.isFinite(surcharge) && surcharge > 0 && surcharge <= total;
   return {
     ...notification,
     data: {
@@ -160,6 +163,7 @@ async function withCaptainOfferPresentation(notification: RideNotification) {
       pickup: String(data.pickup_address ?? '').slice(0, 120),
       drop: String(data.drop_address ?? '').slice(0, 120),
       fare: `₹${Number(data.estimated_fare ?? 0).toFixed(0)}`,
+      ...(hasNightFare ? { rideFare: `₹${(total - surcharge).toFixed(0)}`, nightSurcharge: `₹${surcharge.toFixed(0)}` } : {}),
       ...(notification.data.pickupDistanceMeters != null && Number.isFinite(Number(notification.data.pickupDistanceMeters)) ? { pickupDistance: `${(Number(notification.data.pickupDistanceMeters) / 1000).toFixed(2)} km` } : {}),
       ...(data.trip_distance_meters != null && Number.isFinite(Number(data.trip_distance_meters)) ? { tripDistance: `${(Number(data.trip_distance_meters) / 1000).toFixed(2)} km` } : {}),
     },
@@ -183,7 +187,7 @@ async function sendDirectCaptainOfferSignal(notification: RideNotification, toke
   const ttlSeconds = Math.max(0, Math.floor((new Date(expiresAt).getTime() - Date.now()) / 1000));
   let sent = false;
   for (const token of tokens) {
-    const response = await fetch(`https://fcm.googleapis.com/v1/projects/${raw.project_id}/messages:send`, { method: 'POST', headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ message: { token, data: isOffer ? { type: 'ride_offer', rideId: String(notification.data.rideId), offerId, expiresAt, ...(typeof notification.data.pickup === 'string' ? { pickup: notification.data.pickup } : {}), ...(typeof notification.data.drop === 'string' ? { drop: notification.data.drop } : {}), ...(typeof notification.data.fare === 'string' ? { fare: notification.data.fare } : {}), ...(typeof notification.data.pickupDistance === 'string' ? { pickupDistance: notification.data.pickupDistance } : {}), ...(typeof notification.data.tripDistance === 'string' ? { tripDistance: notification.data.tripDistance } : {}) } : { type: 'ride_offer_closed', offerId }, android: { priority: 'high', ttl: `${isOffer ? ttlSeconds : 10}s` } } }) });
+    const response = await fetch(`https://fcm.googleapis.com/v1/projects/${raw.project_id}/messages:send`, { method: 'POST', headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ message: { token, data: isOffer ? { type: 'ride_offer', rideId: String(notification.data.rideId), offerId, expiresAt, ...(typeof notification.data.pickup === 'string' ? { pickup: notification.data.pickup } : {}), ...(typeof notification.data.drop === 'string' ? { drop: notification.data.drop } : {}), ...(typeof notification.data.fare === 'string' ? { fare: notification.data.fare } : {}), ...(typeof notification.data.rideFare === 'string' ? { rideFare: notification.data.rideFare } : {}), ...(typeof notification.data.nightSurcharge === 'string' ? { nightSurcharge: notification.data.nightSurcharge } : {}), ...(typeof notification.data.pickupDistance === 'string' ? { pickupDistance: notification.data.pickupDistance } : {}), ...(typeof notification.data.tripDistance === 'string' ? { tripDistance: notification.data.tripDistance } : {}) } : { type: 'ride_offer_closed', offerId }, android: { priority: 'high', ttl: `${isOffer ? ttlSeconds : 10}s` } } }) });
     if (response.ok) { sent = true; continue; }
     const error = await response.text();
     // INVALID_ARGUMENT can describe a malformed message payload, not just a

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useIsFocused } from '@react-navigation/native';
-import { ActivityIndicator, AppState, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, AppState, Easing, Modal, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import * as Updates from 'expo-updates';
 
 // Release notes are part of the *target* update's Expo manifest, not the running app.
@@ -12,6 +12,8 @@ export function readNotice(manifest: unknown): Notice | null {
 
 export function ImportantUpdatePrompt({ language, eligible, canRestart }: { language: 'en' | 'te'; eligible: boolean; canRestart: () => Promise<boolean> }) {
   const focused = useIsFocused();
+  const { height: screenHeight } = useWindowDimensions();
+  const sheetOffset = useRef(new Animated.Value(screenHeight)).current;
   const { availableUpdate, downloadedUpdate, isUpdatePending } = Updates.useUpdates();
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -23,6 +25,9 @@ export function ImportantUpdatePrompt({ language, eligible, canRestart }: { lang
   const notice = readNotice(target?.manifest);
   const id = target?.updateId;
   const valid = Boolean(eligible && focused && AppState.currentState === 'active');
+  useEffect(() => {
+    if (!visible || !valid) { sheetOffset.stopAnimation(); sheetOffset.setValue(screenHeight); }
+  }, [screenHeight, sheetOffset, valid, visible]);
 
   const check = useCallback(() => {
     if (Updates.isEnabled && AppState.currentState === 'active') void Updates.checkForUpdateAsync().catch(() => undefined);
@@ -53,15 +58,18 @@ export function ImportantUpdatePrompt({ language, eligible, canRestart }: { lang
     } catch { setError(true); } finally { setBusy(false); }
   };
   const te = language === 'te';
-  return <Modal transparent visible={visible && valid} animationType="slide" onRequestClose={later}>
-    <View style={styles.overlay}><View style={styles.sheet} accessibilityViewIsModal>
+  return <Modal transparent visible={visible && valid} animationType="none" onRequestClose={later} onShow={() => {
+    sheetOffset.setValue(screenHeight);
+    Animated.timing(sheetOffset, { toValue: 0, duration: 260, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+  }}>
+    <View style={styles.overlay}><Animated.View style={[styles.sheet, { transform: [{ translateY: sheetOffset }] }]} accessibilityViewIsModal>
       <Text style={styles.title}>{te ? 'ముఖ్యమైన అప్‌డేట్' : 'Important update'}</Text>
       <Text style={styles.heading}>{isUpdatePending ? (te ? 'అప్‌డేట్ కోసం యాప్‌ను రీస్టార్ట్ చేయండి' : 'Restart to complete the update') : (te ? 'కొత్త విషయాలు' : 'What’s new')}</Text>
       <Text style={styles.message}>{notice?.[language]}</Text>
       {error && <Text style={styles.error}>{te ? 'అప్‌డేట్ పూర్తి కాలేదు. మళ్లీ ప్రయత్నించండి.' : 'Could not complete the update. Please try again.'}</Text>}
       <Pressable disabled={busy} onPress={() => { void act(); }} accessibilityRole="button" style={styles.primary}>{busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>{isUpdatePending ? (te ? 'ఇప్పుడు రీస్టార్ట్ చేయండి' : 'Restart now') : (te ? 'ఇప్పుడు అప్‌డేట్ చేయండి' : 'Update now')}</Text>}</Pressable>
       <Pressable disabled={busy} onPress={later} accessibilityRole="button" style={styles.secondary}><Text style={styles.secondaryText}>{te ? 'తర్వాత గుర్తు చేయండి' : 'Remind me later'}</Text></Pressable>
-    </View></View>
+    </Animated.View></View>
   </Modal>;
 }
 const styles = StyleSheet.create({

@@ -748,10 +748,12 @@ export function LocationPickerScreen({
   const [focused, setFocused] = useState(false);
   const [editingTarget, setEditingTarget] = useState<LocationTarget | null>(null);
   const [liveSuggestions, setLiveSuggestions] = useState<PlaceSuggestion[]>([]);
+  const [suggestionsQuery, setSuggestionsQuery] = useState('');
   const [liveStatus, setLiveStatus] = useState<'idle' | 'loading' | 'ready' | 'unavailable'>('idle');
   const [suggestionRouteDistances, setSuggestionRouteDistances] = useState<Record<string, number>>({});
   const placesSessionToken = useRef(newPlacesSessionToken());
   const autocompleteSeq = useRef(0);
+  const appliedAutocompleteSeq = useRef(0);
   const locationUpdateSeq = useRef<Record<LocationTarget, number>>({ pickup: 0, drop: 0 });
   const pickupInput = useRef<TextInput>(null);
   const dropInput = useRef<TextInput>(null);
@@ -774,21 +776,18 @@ export function LocationPickerScreen({
   // show the same (or another) autocomplete row beneath it.
   const isEditingUnresolvedAddress = resolution[target] === 'unresolved';
   const normalizedQuery = query.trim().toLocaleLowerCase();
-  const queryTerms = normalizedQuery.split(/\s+/).filter(Boolean);
-  // Start suggesting after three characters, not three complete words. Every
-  // typed term still has to match the catalogue label, in any order.
+  // Wait for results for the current text before offering a selectable place.
   const hasCatalogueQuery = normalizedQuery.length >= 3;
-  const showLiveResults = hasCatalogueQuery && liveSuggestions.length > 0;
-  const shown = hasCatalogueQuery
-    ? offlineLocationCatalogue.filter((place) => {
-      const labels = `${place.label} ${place.labelKey ? t(`location.${place.labelKey}`) : ''}`.toLocaleLowerCase();
-      return queryTerms.every((term) => labels.includes(term));
-    })
+  const queryKeyPrefix = `${target}:`;
+  const sourceQuery = suggestionsQuery.startsWith(queryKeyPrefix) ? suggestionsQuery.slice(queryKeyPrefix.length).toLocaleLowerCase() : '';
+  const currentSuggestions = sourceQuery && normalizedQuery.startsWith(sourceQuery)
+    ? liveSuggestions.filter((suggestion) => normalizedQuery.split(/\s+/).every((term) => suggestion.text.toLocaleLowerCase().includes(term)))
     : [];
+  const showLiveResults = hasCatalogueQuery && currentSuggestions.length > 0;
   const pickupForSuggestionRoutes = target === 'drop' && resolution.pickup === 'located' ? ride.pickupCoordinate : undefined;
   const suggestionRouteCandidates: RouteDistanceCandidate[] = (showLiveResults
-    ? liveSuggestions.map((suggestion) => ({ id: `place:${suggestion.placeId}`, placeId: suggestion.placeId }))
-    : shown.filter((place) => Boolean(place.coordinate)).map((place) => ({ id: `offline:${place.id}`, coordinate: place.coordinate! })))
+    ? currentSuggestions.map((suggestion) => ({ id: `place:${suggestion.placeId}`, placeId: suggestion.placeId }))
+    : [])
     .slice(0, 5);
   const suggestionRouteCandidateKey = suggestionRouteCandidates.map((candidate) => `${candidate.id}:${candidate.placeId ?? `${candidate.coordinate?.latitude},${candidate.coordinate?.longitude}`}`).join('|');
 
@@ -839,23 +838,21 @@ export function LocationPickerScreen({
   };
 
   const resolveTypedAddress = () => {
-    if (liveSuggestions.length > 0) {
-      void selectSuggestion(liveSuggestions[0]);
+    if (currentSuggestions.length > 0) {
+      void selectSuggestion(currentSuggestions[0]);
       return;
     }
-    if (shown.length > 0) {
-      void selectCataloguePlace(shown[0]);
-      return;
-    }
-    if (!hasCatalogueQuery || shown.length === 0) {
+    if (!hasCatalogueQuery || (suggestionsQuery === `${target}:${query.trim()}` && liveStatus !== 'loading')) {
       setResolution((current) => ({ ...current, [target]: 'failed' }));
     }
   };
 
   const selectSuggestion = async (suggestion: PlaceSuggestion) => {
     const selectedTarget = target;
+    appliedAutocompleteSeq.current = ++autocompleteSeq.current;
     const updateSeq = ++locationUpdateSeq.current[selectedTarget];
     setLiveSuggestions([]);
+    setSuggestionsQuery('');
     setLiveStatus('idle');
     const sessionToken = placesSessionToken.current;
     placesSessionToken.current = newPlacesSessionToken();
@@ -870,49 +867,30 @@ export function LocationPickerScreen({
     }
   };
 
-  const selectCataloguePlace = async (place: OfflineLocation) => {
-    const selectedTarget = target;
-    if (place.coordinate) {
-      choosePlace(place.label, place.coordinate, selectedTarget);
-      return;
-    }
-    const updateSeq = ++locationUpdateSeq.current[selectedTarget];
-    try {
-      const details = await googleMapsService.geocode(`${place.label}, Nandyal`);
-      if (locationUpdateSeq.current[selectedTarget] !== updateSeq) return;
-      choosePlace(details.address, details.coordinate, selectedTarget);
-    } catch (error) {
-      if (locationUpdateSeq.current[selectedTarget] !== updateSeq) return;
-      console.warn('[catalogue-geocode] lookup failed', error);
-      setResolution((current) => ({ ...current, [selectedTarget]: 'failed' }));
-    }
-  };
-
   useEffect(() => {
     const trimmed = query.trim();
     if (!isEditingUnresolvedAddress || trimmed.length < 3) {
-      autocompleteSeq.current += 1;
+      appliedAutocompleteSeq.current = ++autocompleteSeq.current;
       setLiveSuggestions([]);
+      setSuggestionsQuery('');
       setLiveStatus('idle');
       return;
     }
     const seq = ++autocompleteSeq.current;
-    const timer = setTimeout(() => {
-      setLiveStatus('loading');
-      googleMapsService.autocomplete(trimmed, placesSessionToken.current, i18n.language)
+    setLiveStatus('loading');
+    googleMapsService.autocomplete(trimmed, placesSessionToken.current, i18n.language)
         .then((results) => {
-          if (autocompleteSeq.current !== seq) return;
+          if (seq < appliedAutocompleteSeq.current) return;
+          appliedAutocompleteSeq.current = seq;
           setLiveSuggestions(results);
+          setSuggestionsQuery(`${target}:${trimmed}`);
           setLiveStatus('ready');
         })
         .catch((error) => {
           console.warn('[places-autocomplete] request failed', error);
           if (autocompleteSeq.current !== seq) return;
-          setLiveSuggestions([]);
           setLiveStatus('unavailable');
         });
-    }, 300);
-    return () => clearTimeout(timer);
   }, [isEditingUnresolvedAddress, query, target]);
 
   useEffect(() => {
@@ -934,28 +912,19 @@ export function LocationPickerScreen({
 
   const renderSuggestions = () => {
     if (!focused || !isEditingUnresolvedAddress || !hasCatalogueQuery) return null;
-    if (liveSuggestions.length === 0 && shown.length === 0) return null;
-    const liveRows = liveSuggestions.map((suggestion, i) => (
-      <Pressable key={suggestion.placeId} onPress={() => void selectSuggestion(suggestion)} style={[styles.resultRow, i < liveSuggestions.length - 1 && styles.resultRowDivider]}>
+    if (!showLiveResults) return null;
+    const liveRows = currentSuggestions.map((suggestion, i) => (
+      <Pressable key={suggestion.placeId} onPress={() => void selectSuggestion(suggestion)} style={[styles.resultRow, i < currentSuggestions.length - 1 && styles.resultRowDivider]}>
         <SuggestionMarker distanceMeters={suggestionRouteDistances[`place:${suggestion.placeId}`]} /><Text style={styles.resultText} numberOfLines={2}>{suggestion.text}</Text>
       </Pressable>
     ));
-    const catalogueRows = shown.map((place, i) => {
-      const label = place.labelKey ? t(`location.${place.labelKey}`) : place.label;
-      return (
-        <Pressable key={place.id} onPress={() => void selectCataloguePlace(place)} style={[styles.resultRow, i < shown.length - 1 && styles.resultRowDivider]}>
-          <SuggestionMarker distanceMeters={suggestionRouteDistances[`offline:${place.id}`]} /><Text style={styles.resultText} numberOfLines={2}>{label}</Text>
-        </Pressable>
-      );
-    });
     return (
       <View>
-        {(showLiveResults || shown.length > 0) && <View style={[styles.resultsCard, shadows.soft]}>
+        {showLiveResults && <View style={[styles.resultsCard, shadows.soft]}>
           <ScrollView style={styles.resultsScroll} keyboardShouldPersistTaps="handled">
-            {showLiveResults ? liveRows : catalogueRows}
+            {liveRows}
           </ScrollView>
         </View>}
-        {liveStatus === 'unavailable' && shown.length > 0 && <Text style={styles.locationResolution}>{t('location.placesUnavailable')}</Text>}
       </View>
     );
   };
