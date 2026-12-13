@@ -16,6 +16,7 @@ import { rideDispatchService } from '../services/rideDispatch';
 import { supabase } from '../lib/supabase';
 import { CaptainOfferOverlayPermissionGate } from '../components/CaptainOfferOverlayPermissionGate';
 import { captainNavigationRef } from './captainNavigationRef';
+import { setCaptainOverlayLanguage } from '../services/directCaptainRideOffers';
 
 const Stack = createNativeStackNavigator();
 
@@ -34,7 +35,7 @@ export function CaptainAppNavigator() {
   useEffect(() => { configurePushNotifications(); }, []);
   useEffect(() => {
     AsyncStorage.getItem('sawaari.captain.language').then((saved) => {
-      if (saved === 'en' || saved === 'te') { setLanguage(saved); void i18n.changeLanguage(saved); setHasLanguage(true); }
+      if (saved === 'en' || saved === 'te') { setLanguage(saved); setCaptainOverlayLanguage(saved); void i18n.changeLanguage(saved); setHasLanguage(true); }
       else setHasLanguage(false);
     });
   }, [i18n]);
@@ -96,7 +97,7 @@ export function CaptainAppNavigator() {
     });
     return () => { mounted = false; subscription.remove(); };
   }, [accountStatus]);
-  const chooseLanguage = async (next: AppLanguage) => { setLanguage(next); await i18n.changeLanguage(next); await AsyncStorage.setItem('sawaari.captain.language', next); setHasLanguage(true); };
+  const chooseLanguage = async (next: AppLanguage) => { setLanguage(next); setCaptainOverlayLanguage(next); await i18n.changeLanguage(next); await AsyncStorage.setItem('sawaari.captain.language', next); setHasLanguage(true); };
   if (hasLanguage === null || !accountReady) return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator /></View>;
   if (accountRestoreFailed) return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14, padding: 24 }}>
     <Text style={{ textAlign: 'center' }}>{i18n.t('login.restoreSessionError')}</Text>

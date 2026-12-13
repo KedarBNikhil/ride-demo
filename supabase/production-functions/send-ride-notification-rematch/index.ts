@@ -156,16 +156,17 @@ async function withCaptainOfferPresentation(notification: RideNotification) {
   const total = Number(data.estimated_fare);
   const surcharge = Number(data.night_surcharge);
   const hasNightFare = data.customer_charge_type !== 'free' && Number.isFinite(total) && Number.isFinite(surcharge) && surcharge > 0 && surcharge <= total;
+  const formatNumber = (value: number) => new Intl.NumberFormat('en-IN', { numberingSystem: 'latn', maximumFractionDigits: 2 }).format(value);
   return {
     ...notification,
     data: {
       ...notification.data,
       pickup: String(data.pickup_address ?? '').slice(0, 120),
       drop: String(data.drop_address ?? '').slice(0, 120),
-      fare: `₹${Number(data.estimated_fare ?? 0).toFixed(0)}`,
-      ...(hasNightFare ? { rideFare: `₹${(total - surcharge).toFixed(0)}`, nightSurcharge: `₹${surcharge.toFixed(0)}` } : {}),
-      ...(notification.data.pickupDistanceMeters != null && Number.isFinite(Number(notification.data.pickupDistanceMeters)) ? { pickupDistance: `${(Number(notification.data.pickupDistanceMeters) / 1000).toFixed(2)} km` } : {}),
-      ...(data.trip_distance_meters != null && Number.isFinite(Number(data.trip_distance_meters)) ? { tripDistance: `${(Number(data.trip_distance_meters) / 1000).toFixed(2)} km` } : {}),
+      fare: `₹${formatNumber(Number(data.estimated_fare ?? 0))}`,
+      ...(hasNightFare ? { rideFare: `₹${formatNumber(total - surcharge)}`, nightSurcharge: `₹${formatNumber(surcharge)}` } : {}),
+      ...(notification.data.pickupDistanceMeters != null && Number.isFinite(Number(notification.data.pickupDistanceMeters)) ? { pickupDistance: `${formatNumber(Number(notification.data.pickupDistanceMeters) / 1000)} km` } : {}),
+      ...(data.trip_distance_meters != null && Number.isFinite(Number(data.trip_distance_meters)) ? { tripDistance: `${formatNumber(Number(data.trip_distance_meters) / 1000)} km` } : {}),
     },
   };
 }

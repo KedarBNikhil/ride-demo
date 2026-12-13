@@ -1,5 +1,7 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getAndroidId } from 'expo-application';
+import { Platform } from 'react-native';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import type { Coordinate, RideKind } from '../screens/CustomerScreens';
 
@@ -275,7 +277,8 @@ export const rideDispatchService = {
     offerAssignmentId?: string;
   }) {
     const client = requireClient();
-    const { data, error } = await client.functions.invoke('ride-maps', { body: { action: 'create_routed_ride', draft } });
+    const deviceId = Platform.OS === 'android' ? getAndroidId() : null;
+    const { data, error } = await client.functions.invoke('ride-maps', { body: { action: 'create_routed_ride', draft, deviceId } });
     const rideId = (data as { data?: { rideId?: string }; error?: string } | null)?.data?.rideId;
     if (error) throw await edgeFunctionError(error, 'Ride request was not created');
     if (!rideId) throw new Error((data as { error?: string } | null)?.error ?? 'Ride request was not created');
@@ -337,7 +340,8 @@ export const rideDispatchService = {
     return (data ?? []) as TargetedOffer[];
   },
   async getCustomerPromotionStatus(): Promise<CustomerPromotionStatus | null> {
-    const { data, error } = await requireClient().rpc('customer_promotion_status').maybeSingle();
+    const deviceId = Platform.OS === 'android' ? getAndroidId() : null;
+    const { data, error } = await requireClient().rpc('customer_promotion_status_for_device', { p_device_id: deviceId }).maybeSingle();
     if (error) throw error;
     if (!data) return null;
     const status = data as Record<string, unknown>;

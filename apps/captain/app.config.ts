@@ -8,7 +8,7 @@ export default {
   name: isStaging ? 'Sawaari Captain Test' : 'Sawaari Captain',
   slug: isStaging ? 'sawaari-test-captain' : 'nandyal-ride-captain',
   scheme: isStaging ? 'exp+sawaari-test-captain' : 'exp+nandyal-ride-captain',
-  version: '1.0.10',
+  version: isStaging ? '1.0.10' : '1.0.11',
   orientation: 'portrait',
   userInterfaceStyle: 'light',
   icon: './assets/images/sawaari-captain-google-play-icon-512.png',
@@ -16,7 +16,7 @@ export default {
   assetBundlePatterns: ['**/*'],
 
   runtimeVersion: process.env.SAWAARI_UPDATE_RUNTIME_VERSION
-    ?? (isStaging ? 'captain-staging-1.0.10' : 'captain-1.0.10'),
+    ?? (isStaging ? 'captain-staging-1.0.10' : 'captain-1.0.11'),
 
   updates: {
     url: `https://u.expo.dev/${projectId}`,
@@ -32,7 +32,7 @@ export default {
     package: isStaging
       ? 'com.nandyalride.captain.staging'
       : 'com.nandyalride.captain',
-    versionCode: isStaging ? 11 : 12,
+    versionCode: isStaging ? 11 : 13,
     googleServicesFile: isStaging
       ? './firebase/staging/google-services.json'
       : './firebase/google-services.json',

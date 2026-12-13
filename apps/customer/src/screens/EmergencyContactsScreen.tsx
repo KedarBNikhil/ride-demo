@@ -1,6 +1,6 @@
 import { HapticPressable as Pressable } from '../components/HapticPressable';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Linking, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useCallback, useRef, useState } from 'react';
+import { BackHandler, Linking, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { useTranslation } from 'react-i18next';
 import * as Contacts from 'expo-contacts';
@@ -34,8 +34,16 @@ export function EmergencyContactsScreen({ onBack }: { onBack: () => void }) {
   const [manualPhone, setManualPhone] = useState('');
   const [saving, setSaving] = useState(false);
   const [manualEntry, setManualEntry] = useState(false);
-  const autoOpened = useRef(false);
   const scrollRef = useRef<ScrollView>(null);
+
+  useFocusEffect(useCallback(() => {
+    if (mode !== 'picker') return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      setMode('overview');
+      return true;
+    });
+    return () => subscription.remove();
+  }, [mode]));
 
   useFocusEffect(useCallback(() => {
     let active = true;
@@ -45,12 +53,6 @@ export function EmergencyContactsScreen({ onBack }: { onBack: () => void }) {
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, []));
-
-  useEffect(() => {
-    Contacts.getPermissionsAsync()
-      .then(({ status }) => setPermission(status === 'granted' ? 'granted' : status === 'undetermined' ? 'undetermined' : 'denied'))
-      .catch(() => setPermission('denied'));
-  }, []);
 
   const normalizedPhone = (phone: string) => phone.replace(/\D/g, '');
 
@@ -77,16 +79,12 @@ export function EmergencyContactsScreen({ onBack }: { onBack: () => void }) {
     void loadDeviceContacts();
   }, [loadDeviceContacts]);
 
-  useEffect(() => {
-    if (!loading && permission === 'granted' && saved.length === 0 && mode === 'overview' && !autoOpened.current) {
-      autoOpened.current = true;
-      openPicker();
-    }
-  }, [loading, permission, saved.length, mode, openPicker]);
-
   const requestAccess = async () => {
     try {
-      const { status } = await Contacts.requestPermissionsAsync();
+      const current = await Contacts.getPermissionsAsync();
+      const { status } = current.granted || !current.canAskAgain
+        ? current
+        : await Contacts.requestPermissionsAsync();
       const next: PermissionState = status === 'granted' ? 'granted' : status === 'undetermined' ? 'undetermined' : 'denied';
       setPermission(next);
       if (next === 'granted') openPicker();
@@ -96,11 +94,7 @@ export function EmergencyContactsScreen({ onBack }: { onBack: () => void }) {
   };
 
   const openAddFlow = () => {
-    if (permission === 'granted' && !loadFailed) {
-      openPicker();
-      return;
-    }
-    setManualEntry(true);
+    void requestAccess();
   };
 
   const addContact = async (name: string, phone: string) => {
@@ -249,28 +243,17 @@ export function EmergencyContactsScreen({ onBack }: { onBack: () => void }) {
 
       {hasContacts && <PrimaryButton label={t('safety.addContact')} onPress={openAddFlow} />}
 
-      {hasContacts && permission === 'granted' && !loadFailed && (
+      {hasContacts && (
         <Pressable accessibilityRole="button" onPress={() => setManualEntry(true)} style={styles.linkWrap}>
           <Text style={styles.linkText}>{t('safety.manual')}</Text>
         </Pressable>
       )}
 
-      {!hasContacts && permission === 'granted' && !loadFailed && (
+      {!hasContacts && !loadFailed && (
         <View style={[styles.card, shadows.soft]}>
           <Text style={styles.cardTitle}>{t('safety.introTitle')}</Text>
           <Text style={styles.cardText}>{t('safety.intro')}</Text>
-          <PrimaryButton label={t('safety.pickAction')} onPress={openPicker} />
-        </View>
-      )}
-
-      {permission === 'undetermined' && (
-        <View style={[styles.card, shadows.soft]}>
-          <Text style={styles.cardTitle}>{t('safety.introTitle')}</Text>
-          <Text style={styles.cardText}>{t('safety.intro')}</Text>
-          <PrimaryButton label={t('safety.allow')} onPress={() => void requestAccess()} />
-          <Pressable accessibilityRole="button" onPress={() => { setMode('overview'); }} style={styles.linkWrap}>
-            <Text style={styles.linkText}>{t('safety.manual')}</Text>
-          </Pressable>
+          <PrimaryButton label={t('safety.pickAction')} onPress={() => void requestAccess()} />
         </View>
       )}
 

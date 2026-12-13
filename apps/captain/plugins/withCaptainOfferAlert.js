@@ -8,6 +8,7 @@ import android.app.*
 import android.content.*
 import android.content.pm.ServiceInfo
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioAttributes
 import android.media.MediaPlayer
@@ -38,18 +39,22 @@ class CaptainOfferAlertService : Service() {
   private fun offerIntent(rideId: String, offerId: String): PendingIntent { val uri = Uri.parse("exp+nandyal-ride-captain://ride-offer?rideId=$rideId&offerId=$offerId"); return PendingIntent.getActivity(this, (offerId + "open").hashCode(), Intent(Intent.ACTION_VIEW, uri).setPackage(packageName).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE) }
   private fun actionIntent(rideId: String, offerId: String, action: String): PendingIntent { val intent = Intent(this, CaptainOfferActionReceiver::class.java).setAction(CaptainOfferActionReceiver.ACTION).putExtra(CaptainOfferAlertService.RIDE_ID, rideId).putExtra(CaptainOfferAlertService.OFFER_ID, offerId).putExtra(CaptainOfferActionReceiver.RESPONSE, action); return PendingIntent.getBroadcast(this, (offerId + action).hashCode(), intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE) }
   private fun notification(rideId: String, offerId: String): Notification = NotificationCompat.Builder(this, CHANNEL).setSmallIcon(applicationInfo.icon).setContentTitle("New ride request").setContentText("Respond before this request expires.").setContentIntent(offerIntent(rideId, offerId)).addAction(0, "Reject", actionIntent(rideId, offerId, "reject")).addAction(0, "Accept", actionIntent(rideId, offerId, "accept")).setCategory(NotificationCompat.CATEGORY_CALL).setPriority(NotificationCompat.PRIORITY_MAX).setOngoing(true).setOnlyAlertOnce(true).setAutoCancel(false).build()
-  private fun text(value: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply { this.text = value; textSize = size; setTextColor(color); if (bold) setTypeface(typeface, 1); maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }
+  private fun text(value: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply { this.text = value; textSize = size; setTextColor(color); typeface = runCatching { Typeface.createFromAsset(assets, if (bold) "fonts/PlusJakartaSans-ExtraBold.ttf" else "fonts/PlusJakartaSans-Bold.ttf") }.getOrDefault(Typeface.DEFAULT_BOLD); maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END; includeFontPadding = true }
   private fun showOverlay(rideId: String, offerId: String, pickup: String, drop: String, fare: String, expiresAt: Long, pickupDistance: String?, tripDistance: String?, rideFare: String?, nightSurcharge: String?) {
     removeOverlay(); if (Build.VERSION.SDK_INT < 23 || !Settings.canDrawOverlays(this)) return
     fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
     fun pill(color: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(24).toFloat() }
-    val ink = Color.rgb(25, 31, 27)
-    val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(16), dp(20), dp(18)); background = pill(Color.WHITE); elevation = dp(10).toFloat() }
+    val ink = Color.rgb(23, 26, 24)
+    val accent = Color.rgb(194, 65, 12)
+    val te = getSharedPreferences("captain_offer_settings", MODE_PRIVATE).getString("language", "en") == "te"
+    fun tr(en: String, telugu: String) = if (te) telugu else en
+    val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(22), 0, dp(22), dp(24)); background = GradientDrawable().apply { setColor(Color.WHITE); cornerRadii = floatArrayOf(dp(20).toFloat(), dp(20).toFloat(), dp(20).toFloat(), dp(20).toFloat(), 0f, 0f, 0f, 0f) }; elevation = dp(10).toFloat(); isClickable = true; setOnClickListener { runCatching { offerIntent(rideId, offerId).send(); stopSelf() } } }
+    val handleArea = FrameLayout(this); val handle = View(this).apply { background = pill(Color.rgb(232, 236, 233)) }; handleArea.addView(handle, FrameLayout.LayoutParams(dp(46), dp(5), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(12) }); root.addView(handleArea, LinearLayout.LayoutParams(-1, dp(42)))
     val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.TOP }
-    val title = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }; title.addView(text("New ride request", 16f, ink, true)); title.addView(text(fare, 28f, ink, true))
+    val title = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }; title.addView(text(tr("New ride request", "కొత్త రైడ్ అభ్యర్థన"), 17f, ink)); title.addView(text(fare, 32f, ink, true), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
     header.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
-    val timerBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(12), dp(6), dp(12), dp(6)); background = pill(Color.rgb(255, 237, 227)) }
-    val timer = text("", 22f, Color.rgb(190, 75, 20), true); timer.gravity = Gravity.CENTER; timerBox.addView(timer); timerBox.addView(text("sec", 12f, Color.rgb(190, 75, 20), true)); header.addView(timerBox); root.addView(header)
+    val timerBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; minimumWidth = dp(58); setPadding(dp(7), dp(7), dp(7), dp(7)); background = GradientDrawable().apply { setColor(Color.rgb(254, 233, 223)); cornerRadius = dp(14).toFloat() } }
+    val timer = text("", 24f, accent, true); timer.gravity = Gravity.CENTER; timerBox.addView(timer); timerBox.addView(text(tr("sec", "సె"), 13f, accent)); header.addView(timerBox); root.addView(header)
     if (!rideFare.isNullOrBlank() && !nightSurcharge.isNullOrBlank()) {
       fun fareRow(label: String, amount: String, color: Int) {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -57,16 +62,23 @@ class CaptainOfferAlertService : Service() {
         row.addView(text(amount, 14f, color, true))
         root.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
       }
-      fareRow("Ride fare", rideFare, ink)
-      fareRow("☾ Night surcharge", "+ $nightSurcharge", Color.rgb(190, 75, 20))
+      fareRow(tr("Ride fare", "ప్రయాణ ఛార్జీ"), rideFare, ink)
+      fareRow("☾ " + tr("Night surcharge", "రాత్రి అదనపు ఛార్జీ"), "+ $nightSurcharge", accent)
     }
     timerUpdate?.let(handler::removeCallbacks)
     val tick = object : Runnable { override fun run() { val remaining = kotlin.math.ceil((expiresAt - System.currentTimeMillis()).coerceAtLeast(0L) / 1000.0).toInt(); timer.text = remaining.toString(); if (remaining > 0) handler.postDelayed(this, 1000) } }; timerUpdate = tick; tick.run()
-    fun stop(label: String, distance: String?, address: String) { val name = if (distance.isNullOrBlank()) label else "$label · $distance"; root.addView(text(name, 16f, ink, true), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) }); root.addView(text(address, 14f, ink), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(3) }) }
-    stop("●  Pickup", pickupDistance, pickup); stop("▼  Drop", tripDistance, drop)
-    val actions = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; orientation = LinearLayout.HORIZONTAL }; val reject = Button(this).apply { text = "REJECT"; setOnClickListener { sendBroadcast(Intent(this@CaptainOfferAlertService, CaptainOfferActionReceiver::class.java).setAction(CaptainOfferActionReceiver.ACTION).putExtra(CaptainOfferAlertService.RIDE_ID, rideId).putExtra(CaptainOfferAlertService.OFFER_ID, offerId).putExtra(CaptainOfferActionReceiver.RESPONSE, "reject")) } }; val accept = Button(this).apply { text = "ACCEPT"; setOnClickListener { sendBroadcast(Intent(this@CaptainOfferAlertService, CaptainOfferActionReceiver::class.java).setAction(CaptainOfferActionReceiver.ACTION).putExtra(CaptainOfferAlertService.RIDE_ID, rideId).putExtra(CaptainOfferAlertService.OFFER_ID, offerId).putExtra(CaptainOfferActionReceiver.RESPONSE, "accept")) } }; actions.addView(reject, LinearLayout.LayoutParams(0, -2, 1f)); actions.addView(accept, LinearLayout.LayoutParams(0, -2, 1f)); root.addView(actions, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 10 })
-    reject.background = pill(Color.rgb(255, 227, 228)); reject.setTextColor(Color.rgb(204, 44, 48)); accept.background = pill(Color.rgb(61, 196, 101)); accept.setTextColor(Color.WHITE)
-    windowManager = getSystemService(WINDOW_SERVICE) as WindowManager; overlay = root; windowManager?.addView(root, WindowManager.LayoutParams(-1, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, android.graphics.PixelFormat.TRANSLUCENT).apply { gravity = Gravity.BOTTOM; y = dp(10) })
+    val route = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+    val rail = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(0, dp(7), 0, dp(29)) }
+    rail.addView(View(this).apply { background = pill(ink) }, LinearLayout.LayoutParams(dp(9), dp(9))); rail.addView(View(this).apply { setBackgroundColor(ink) }, LinearLayout.LayoutParams(dp(2), 0, 1f)); rail.addView(text("▼", 12f, ink))
+    route.addView(rail, LinearLayout.LayoutParams(dp(18), -1))
+    val stops = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(7), 0, 0, 0) }
+    fun stop(label: String, distance: String?, address: String, first: Boolean) { val block = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }; block.addView(text(label + " · " + (distance ?: tr("Distance unavailable", "దూరం అందుబాటులో లేదు")), 17f, ink, true)); block.addView(text(address, 15f, ink), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(3) }); stops.addView(block, LinearLayout.LayoutParams(-1, -2).apply { if (!first) topMargin = dp(12) }) }
+    stop(tr("Pickup", "పికప్"), pickupDistance, pickup, true); stop(tr("Drop", "డ్రాప్"), tripDistance, drop, false)
+    route.addView(stops, LinearLayout.LayoutParams(0, -2, 1f)); root.addView(route, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10); bottomMargin = dp(14) })
+    val actions = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; orientation = LinearLayout.HORIZONTAL }
+    fun action(label: String, response: String, bg: Int, fg: Int): TextView = text(label, 17f, fg, true).apply { gravity = Gravity.CENTER; minHeight = dp(54); background = pill(bg); isClickable = true; setOnClickListener { sendBroadcast(Intent(this@CaptainOfferAlertService, CaptainOfferActionReceiver::class.java).setAction(CaptainOfferActionReceiver.ACTION).putExtra(CaptainOfferAlertService.RIDE_ID, rideId).putExtra(CaptainOfferAlertService.OFFER_ID, offerId).putExtra(CaptainOfferActionReceiver.RESPONSE, response)) } }
+    actions.addView(action(tr("Reject ride", "రైడ్ తిరస్కరించండి"), "reject", Color.rgb(254, 226, 226), Color.rgb(220, 38, 38)), LinearLayout.LayoutParams(0, dp(54), 1f).apply { rightMargin = dp(5) }); actions.addView(action(tr("Accept ride", "రైడ్ అంగీకరించండి"), "accept", Color.rgb(69, 201, 107), Color.WHITE), LinearLayout.LayoutParams(0, dp(54), 1f).apply { leftMargin = dp(5) }); root.addView(actions)
+    windowManager = getSystemService(WINDOW_SERVICE) as WindowManager; overlay = root; windowManager?.addView(root, WindowManager.LayoutParams(-1, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, android.graphics.PixelFormat.TRANSLUCENT).apply { gravity = Gravity.BOTTOM })
   }
   private fun removeOverlay() { overlay?.let { view -> try { windowManager?.removeView(view) } catch (_: Exception) {} }; overlay = null; windowManager = null }
 }`;
@@ -190,6 +202,7 @@ class CaptainOfferAlertModule(private val context: ReactApplicationContext) : Re
   override fun getName() = "CaptainOfferAlert"
   @ReactMethod fun start(rideId: String, offerId: String, expiresAt: Double, pickup: String?, drop: String?, fare: String?) { val intent = Intent(context, CaptainOfferAlertService::class.java).setAction(CaptainOfferAlertService.START).putExtra(CaptainOfferAlertService.RIDE_ID, rideId).putExtra(CaptainOfferAlertService.OFFER_ID, offerId).putExtra(CaptainOfferAlertService.EXPIRES_AT, expiresAt.toLong()).putExtra(CaptainOfferAlertService.PICKUP, pickup).putExtra(CaptainOfferAlertService.DROP, drop).putExtra(CaptainOfferAlertService.FARE, fare); if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent) else context.startService(intent) }
   @ReactMethod fun stop(offerId: String?) { context.startService(Intent(context, CaptainOfferAlertService::class.java).setAction(CaptainOfferAlertService.STOP).putExtra(CaptainOfferAlertService.OFFER_ID, offerId)) }
+  @ReactMethod fun setLanguage(language: String) { context.getSharedPreferences("captain_offer_settings", android.content.Context.MODE_PRIVATE).edit().putString("language", if (language == "te") "te" else "en").apply() }
   @ReactMethod fun canDrawOverlays(promise: com.facebook.react.bridge.Promise) { promise.resolve(Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(context)) }
   @ReactMethod fun openOverlaySettings() { context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 }`;
@@ -235,6 +248,10 @@ module.exports = function withCaptainOfferAlert(config) {
   return withDangerousMod(config, ['android', async (mod) => {
     const sourceDir = path.join(mod.modRequest.platformProjectRoot, 'app/src/main/java', ...packageName.split('.'));
     fs.mkdirSync(sourceDir, { recursive: true });
+    const fontsDir = path.join(mod.modRequest.platformProjectRoot, 'app/src/main/assets/fonts');
+    fs.mkdirSync(fontsDir, { recursive: true });
+    fs.copyFileSync(require.resolve('@expo-google-fonts/plus-jakarta-sans/700Bold/PlusJakartaSans_700Bold.ttf'), path.join(fontsDir, 'PlusJakartaSans-Bold.ttf'));
+    fs.copyFileSync(require.resolve('@expo-google-fonts/plus-jakarta-sans/800ExtraBold/PlusJakartaSans_800ExtraBold.ttf'), path.join(fontsDir, 'PlusJakartaSans-ExtraBold.ttf'));
     fs.writeFileSync(path.join(sourceDir, 'CaptainOfferAlertService.kt'), serviceSource(packageName));
     fs.writeFileSync(path.join(sourceDir, 'CaptainOfferActionReceiver.kt'), receiverSource(packageName));
     fs.writeFileSync(path.join(sourceDir, 'CaptainRideMessagingReceiver.kt'), messagingReceiverSource(packageName));

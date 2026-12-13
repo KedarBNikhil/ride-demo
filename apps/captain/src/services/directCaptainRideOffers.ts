@@ -3,7 +3,10 @@ import { AppState, Linking, NativeModules, Platform } from 'react-native';
 import { supabase } from '../lib/supabase';
 
 const isExpoGo = Constants.executionEnvironment === 'storeClient' || Constants.appOwnership === 'expo';
-const nativeAlert = NativeModules.CaptainOfferAlert as { start(rideId: string, offerId: string, expiresAt: number, pickup?: string, drop?: string, fare?: string): void; stop(offerId?: string): void; canDrawOverlays?: () => Promise<boolean>; openOverlaySettings?: () => void } | undefined;
+const nativeAlert = NativeModules.CaptainOfferAlert as { start(rideId: string, offerId: string, expiresAt: number, pickup?: string, drop?: string, fare?: string): void; stop(offerId?: string): void; setLanguage?: (language: string) => void; canDrawOverlays?: () => Promise<boolean>; openOverlaySettings?: () => void } | undefined;
+export function setCaptainOverlayLanguage(language: 'en' | 'te') {
+  if (Platform.OS === 'android' && !isExpoGo) nativeAlert?.setLanguage?.(language);
+}
 let activeOfferId: string | null = null;
 
 type OfferData = CaptainOfferNotification & { expiresAt: string; pickup?: string; drop?: string; fare?: string };

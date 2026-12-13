@@ -12,6 +12,7 @@ export function IncomingRideRequestSheet({ request, onAccept, onReject, bottomOf
   const [seconds, setSeconds] = useState(() => Math.max(0, Math.ceil((new Date(request.expiresAt).getTime() - Date.now()) / 1000)));
   const [accepting, setAccepting] = useState(false);
   const [tripDistance, setTripDistance] = useState<number | null>(request.tripDistanceMeters ?? null);
+  const [nightFare, setNightFare] = useState<{ rideId: string; total: number; surcharge: number } | null>(null);
   useEffect(() => {
     setSeconds(Math.max(0, Math.ceil((new Date(request.expiresAt).getTime() - Date.now()) / 1000)));
     setAccepting(false);
@@ -19,13 +20,16 @@ export function IncomingRideRequestSheet({ request, onAccept, onReject, bottomOf
   useEffect(() => {
     let active = true;
     setTripDistance(request.tripDistanceMeters ?? null);
-    if (request.tripDistanceMeters == null) {
-      void rideDispatchService.getRide(request.rideId).then((ride) => {
-        if (active && ride.trip_distance_meters != null && Number.isFinite(Number(ride.trip_distance_meters))) setTripDistance(Number(ride.trip_distance_meters));
-      }).catch(() => undefined);
-    }
+    setNightFare(null);
+    void rideDispatchService.getRide(request.rideId).then((ride) => {
+      if (!active) return;
+      if (request.tripDistanceMeters == null && ride.trip_distance_meters != null && Number.isFinite(Number(ride.trip_distance_meters))) setTripDistance(Number(ride.trip_distance_meters));
+      const surcharge = Number(ride.night_surcharge);
+      const total = Number(ride.estimated_fare);
+      if (ride.customer_charge_type !== 'free' && Number.isFinite(surcharge) && surcharge > 0 && Number.isFinite(total) && total >= surcharge && total === request.fare) setNightFare({ rideId: request.rideId, total, surcharge });
+    }).catch(() => undefined);
     return () => { active = false; };
-  }, [request.rideId, request.tripDistanceMeters]);
+  }, [request.rideId, request.tripDistanceMeters, request.fare]);
   useEffect(() => {
     if (seconds === 0) { if (!accepting) onReject(); return; }
     const timer = setTimeout(() => setSeconds((value) => value - 1), 1000);
@@ -36,11 +40,16 @@ export function IncomingRideRequestSheet({ request, onAccept, onReject, bottomOf
     setAccepting(true);
     try { await onAccept(); } finally { setAccepting(false); }
   };
-  return <DraggableMapSheet bottom={bottomOffset} collapsedHeight={Math.min(440, height - bottomOffset - 64)} style={[shadows.card, styles.overlay]}>
+  const showNightFare = nightFare?.rideId === request.rideId ? nightFare : null;
+  return <DraggableMapSheet key={showNightFare ? 'night' : 'standard'} bottom={bottomOffset} collapsedHeight={Math.min(showNightFare ? 500 : 440, height - bottomOffset - 64)} style={[shadows.card, styles.overlay]}>
     <View style={styles.heading}>
       <View style={styles.headingContent}><Text style={styles.title}>{t('captain.requestTitle')}</Text><Text style={styles.fare}>{formatFare(request.fare)}</Text></View>
       <View style={styles.timer}><Text style={styles.timerNumber}>{formatNumber(seconds)}</Text><Text style={styles.timerLabel}>{t('captain.seconds')}</Text></View>
     </View>
+    {showNightFare && <View style={styles.breakdown}>
+      <View style={styles.breakdownRow}><Text style={styles.breakdownText}>{t('captain.rideFare')}</Text><Text style={styles.breakdownText}>{formatFare(showNightFare.total - showNightFare.surcharge)}</Text></View>
+      <View style={styles.breakdownRow}><Text style={styles.surchargeText}>☾ {t('captain.nightSurcharge')}</Text><Text style={styles.surchargeText}>+ {formatFare(showNightFare.surcharge)}</Text></View>
+    </View>}
     <View style={styles.route}>
       <View style={styles.rail}><View style={styles.dot} /><View style={styles.line} /><Text style={styles.arrow}>▼</Text></View>
       <View style={styles.stops}>
@@ -55,6 +64,7 @@ const styles = StyleSheet.create({
   overlay: { elevation: 100, zIndex: 100 }, heading: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }, headingContent: { flex: 1 },
   title: { color: colors.textPrimary, fontFamily: fontFamilyBold, fontSize: fontSize.md }, fare: { color: colors.textPrimary, fontFamily: fontFamilyExtraBold, fontSize: 32, marginTop: 2 },
   timer: { alignItems: 'center', backgroundColor: colors.accentLight, borderRadius: radii.md, minWidth: 58, padding: 7 }, timerNumber: { color: colors.accent, fontFamily: fontFamilyExtraBold, fontSize: fontSize.xl }, timerLabel: { color: colors.accent, fontFamily: fontFamilyBold, fontSize: fontSize.xs },
+  breakdown: { marginTop: 8, paddingVertical: 6, gap: 4 }, breakdownRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 }, breakdownText: { color: colors.textPrimary, fontFamily: fontFamilyBold, fontSize: fontSize.sm }, surchargeText: { color: colors.accent, fontFamily: fontFamilyExtraBold, fontSize: fontSize.sm },
   route: { flexDirection: 'row', marginTop: 10, marginBottom: 14 }, rail: { alignItems: 'center', width: 18, paddingTop: 7, paddingBottom: 29 }, dot: { width: 9, height: 9, borderRadius: 5, backgroundColor: colors.textPrimary }, line: { width: 2, flex: 1, backgroundColor: colors.textPrimary }, arrow: { color: colors.textPrimary, fontSize: 12, lineHeight: 12 }, stops: { flex: 1, gap: 12, paddingLeft: 7 }, distance: { color: colors.textPrimary, fontFamily: fontFamilyExtraBold, fontSize: fontSize.md }, address: { color: colors.textPrimary, fontFamily: fontFamilyBold, fontSize: fontSize.sm, marginTop: 3 },
   actions: { flexDirection: 'row', gap: 10 }, reject: { alignItems: 'center', backgroundColor: colors.errorLight, borderRadius: radii.pill, flex: 1, justifyContent: 'center', minHeight: 54 }, rejectText: { color: colors.error, fontFamily: fontFamilyExtraBold, fontSize: fontSize.md }, accept: { alignItems: 'center', backgroundColor: colors.primary, borderRadius: radii.pill, flex: 1, justifyContent: 'center', minHeight: 54 }, acceptText: { color: colors.textOnPrimary, fontFamily: fontFamilyExtraBold, fontSize: fontSize.md }, disabled: { opacity: 0.6 },
 });

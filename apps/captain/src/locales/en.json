@@ -453,6 +453,8 @@
     "availabilityUpdateFailed": "Could not update your status. Please try again.",
     "waiting": "Waiting for nearby ride requests",
     "requestTitle": "New ride request",
+    "rideFare": "Ride fare",
+    "nightSurcharge": "Night surcharge",
     "acceptingRide": "Accepting…",
     "distanceUnavailable": "Distance unavailable",
     "rideAlreadyAcceptedTitle": "Ride already accepted",
