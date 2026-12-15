@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { currentPhoneSession } from '../_shared/currentPhoneSession.ts';
 
 const corsHeaders = {
   "access-control-allow-headers": "authorization, x-client-info, apikey, content-type",
@@ -42,6 +43,8 @@ Deno.serve(async (request) => {
   if (userError || !user) return json({ error: "Authentication required" }, 401);
 
   const admin = createClient(url, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
+  const token = authorization.replace(/^Bearer\s+/i, '');
+  if (!await currentPhoneSession(admin, token, user.id)) return json({ error: 'SESSION_REPLACED' }, 401);
   const { error: pilotError } = await admin.rpc("assert_pilot_identity_for_user", {
     p_user_id: user.id,
     p_app_variant: "captain",

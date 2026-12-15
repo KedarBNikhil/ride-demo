@@ -14,6 +14,10 @@ import { captainOnboardingService } from '../services/captainOnboarding';
 import { configurePushNotifications, registerPushNotifications } from '../services/pushNotifications';
 import { rideDispatchService } from '../services/rideDispatch';
 import { supabase } from '../lib/supabase';
+import { watchSessionTakeover } from '../services/sessionTakeover';
+import { activeRideGpsTracking } from '../services/activeRideGpsTracking';
+import { onlinePresence } from '../services/onlinePresence';
+import { incomingRideAlertService } from '../services/incomingRideAlert';
 import { CaptainOfferOverlayPermissionGate } from '../components/CaptainOfferOverlayPermissionGate';
 import { captainNavigationRef } from './captainNavigationRef';
 import { setCaptainOverlayLanguage } from '../services/directCaptainRideOffers';
@@ -21,6 +25,7 @@ import { setCaptainOverlayLanguage } from '../services/directCaptainRideOffers';
 const Stack = createNativeStackNavigator();
 
 export function CaptainAppNavigator() {
+  useEffect(() => watchSessionTakeover(), []);
   const [language, setLanguage] = useState<AppLanguage>('en');
   const [hasLanguage, setHasLanguage] = useState<boolean | null>(null);
   const [i18n] = useState(() => createAppI18n('en'));
@@ -72,6 +77,7 @@ export function CaptainAppNavigator() {
     if (!supabase) return () => { mounted = false; };
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (!mounted) return;
+      if (!session || event === 'SIGNED_OUT') { incomingRideAlertService.stop(); void activeRideGpsTracking.stop({ flush: false }).catch(() => undefined); void onlinePresence.stop().catch(() => undefined); }
       if (!session || event === 'SIGNED_OUT') { generation += 1; setCaptainOnline(false); setAccountRestoreFailed(false); setAccountStatus('unauthenticated'); setOnboardingRoute('signup'); setAccountReady(true); return; }
       // INITIAL_SESSION is covered by the initial resolve. Refreshing an
       // existing token does not change the Captain's account or navigation.

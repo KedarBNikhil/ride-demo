@@ -1,6 +1,6 @@
 import { ImportantUpdatePrompt } from '../components/ImportantUpdatePrompt';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { BookOpen, House, IndianRupee, UserRound, type LucideIcon } from 'lucide-react-native';
@@ -35,6 +35,7 @@ import { colors, fontFamily, radii } from '../theme';
 import { selectionHaptic } from '../utils/haptics';
 import { useBottomTabBarMetrics } from '../utils/safeAreaLayout';
 import { activeRideGpsTracking } from '../services/activeRideGpsTracking';
+import { onlinePresence } from '../services/onlinePresence';
 import { captainNavigationRef } from './captainNavigationRef';
 import { IncomingRideRequestSheet } from '../screens/captain/IncomingRideRequestSheet';
 
@@ -102,7 +103,7 @@ export function CaptainMainStack({ online, onToggle, onLanguageChange, onTripCom
   const resolvingOfferIds = useRef(new Set<string>());
   const requestRef = useRef<CaptainRideRequest | null>(request);
   requestRef.current = request;
-  useEffect(() => { void rideDispatchService.getCaptainActiveRide().then((ride) => activeRideGpsTracking.reconcile(ride ? { id: ride.rideId, status: ride.status } : null)).catch(() => undefined); }, []);
+  useEffect(() => { void rideDispatchService.getCaptainActiveRide().then(async (ride) => { if (ride) await onlinePresence.stop().catch(() => undefined); await activeRideGpsTracking.reconcile(ride ? { id: ride.rideId, status: ride.status } : null); }).catch(() => undefined); }, []);
   const dismissRequest = useCallback((offer = request) => {
     if (offer) {
       suppressedOfferIds.current.add(offer.offerId);
@@ -158,7 +159,8 @@ export function CaptainMainStack({ online, onToggle, onLanguageChange, onTripCom
         acceptingOfferId.current = offerId;
         incomingRideAlertService.stop(offerId);
         void dismissCaptainOfferNotification({ rideId, offerId }).catch(() => undefined);
-        void rideDispatchService.respondToOffer(offerId, true).then(() => {
+        void rideDispatchService.respondToOffer(offerId, true).then(async () => {
+          await onlinePresence.stop().catch(() => undefined);
           dismissRequest(offer);
           if (captainNavigationRef.isReady()) captainNavigationRef.navigate('CaptainMain', { screen: 'ToPickup', params: { request: offer } });
         }).catch(() => undefined).finally(() => { acceptingOfferId.current = null; });
@@ -199,6 +201,7 @@ export function CaptainMainStack({ online, onToggle, onLanguageChange, onTripCom
     void dismissCaptainOfferNotification({ rideId: active.rideId, offerId: active.offerId }).catch(() => undefined);
     try {
       await rideDispatchService.respondToOffer(active.offerId, true);
+      await onlinePresence.stop().catch(() => undefined);
       dismissRequest(active);
       if (captainNavigationRef.isReady()) captainNavigationRef.navigate('CaptainMain', { screen: 'ToPickup', params: { request: active } });
     } catch (error) {
@@ -212,6 +215,7 @@ export function CaptainMainStack({ online, onToggle, onLanguageChange, onTripCom
       if (suppressedOfferIds.current.has(active.offerId)) return;
       const recoveredRide = await recovery;
       if (recoveredRide?.rideId === active.rideId) {
+        await onlinePresence.stop().catch(() => undefined);
         dismissRequest(active);
         if (captainNavigationRef.isReady()) captainNavigationRef.navigate('CaptainMain', { screen: 'ToPickup', params: { request: recoveredRide } });
         return;
@@ -221,7 +225,8 @@ export function CaptainMainStack({ online, onToggle, onLanguageChange, onTripCom
       else dialog({ title: t('login.tryAgain') });
     } finally { acceptingOfferId.current = null; }
   };
-  return <View style={{ flex: 1 }}><Stack.Navigator screenOptions={{ headerShown: false, animation: 'slide_from_right', animationDuration: 260 }}>
+  // Android's slide transition can briefly expose a blank surface when popping a screen.
+  return <View style={{ flex: 1 }}><Stack.Navigator screenOptions={{ headerShown: false, animation: Platform.OS === 'android' ? 'none' : 'slide_from_right', animationDuration: 260 }}>
     <Stack.Screen name="CaptainHome">{({ navigation, route }) => <><ImportantUpdatePrompt language={i18n.language === 'te' ? 'te' : 'en'} eligible={!online && !request} canRestart={canRestartForUpdate} /><CaptainDashboardScreen onTraining={() => navigation.navigate('TrainingVideos')} completedRideId={(route.params as { completedRideId?: string } | undefined)?.completedRideId} onCreditHandled={() => navigation.setParams({ completedRideId: undefined } as never)} online={online} onToggle={onToggle} onSettings={() => navigation.navigate('Settings')} onBookings={() => navigation.navigate('CaptainBookings')} onEarnings={() => navigation.navigate('CaptainEarnings')} onRequest={presentRequest} request={null} requestCycle={requestCycle} onResumeRide={(ride) => { if (ride.status === 'accepted') navigation.navigate('ToPickup', { request: ride }); else if (ride.status === 'arrived') navigation.navigate('StartRide', { request: ride }); else navigation.navigate('TripInProgress', { request: ride }); }} onReject={rejectRequest} onAccept={acceptRequest} /></>}</Stack.Screen>
     <Stack.Screen name="CaptainBookings">{({ navigation }) => <CaptainBookingsScreen onHome={() => navigation.navigate('CaptainHome')} onSettings={() => navigation.navigate('Settings')} onEarnings={() => navigation.navigate('CaptainEarnings')} onOpenRideDetails={(rideId) => navigation.navigate('CaptainRideDetails', { rideId })} onResumeRide={(ride) => { if (ride.status === 'accepted') navigation.navigate('ToPickup', { request: ride }); else if (ride.status === 'arrived') navigation.navigate('StartRide', { request: ride }); else navigation.navigate('TripInProgress', { request: ride }); }} />}</Stack.Screen>
     <Stack.Screen name="CaptainRideDetails">{({ navigation, route }) => { const { rideId } = route.params as { rideId: string }; return <CaptainRideDetailsScreen rideId={rideId} onBack={() => navigation.goBack()} onOpenSupportChat={() => navigation.navigate('CaptainPaymentIssueSupport', { rideId })} />; }}</Stack.Screen>

@@ -1,4 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { currentPhoneSession } from '../_shared/currentPhoneSession.ts';
 
 const currency = 'INR';
 const jsonHeaders = { 'Content-Type': 'application/json' };
@@ -49,6 +50,7 @@ Deno.serve(async (request) => {
   const admin = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false } });
   const { data: userData, error: userError } = await admin.auth.getUser(token);
   if (userError || !userData.user) return response({ error: 'Authentication required' }, 401);
+  if (!await currentPhoneSession(admin, token, userData.user.id)) return response({ error: 'SESSION_REPLACED' }, 401);
   const { error: pilotError } = await admin.rpc('assert_pilot_identity_for_user', { p_user_id: userData.user.id, p_app_variant: 'customer' });
   if (pilotError) return response({ error: 'Online payment is not available for this account' }, 403);
 

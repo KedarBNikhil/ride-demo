@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, StyleSheet, Text, Vibration, View } from 'react-native';
+import { Animated, Easing, StyleSheet, Text, useWindowDimensions, Vibration, View } from 'react-native';
 
 const confettiColors = ['#ffcb47', '#32bf68', '#ff7c65', '#74c9ee', '#ee88bc'];
 const durationMs = 6800;
@@ -7,6 +7,8 @@ const durationMs = 6800;
 export function FirstRideCelebration({ onStarted }: { onStarted: () => void }) {
   const progress = useRef(new Animated.Value(0)).current;
   const [visible, setVisible] = useState(true);
+  const { width, height } = useWindowDimensions();
+  const displayScale = Math.min(1, width / 230, height / 260);
 
   useEffect(() => {
     const animation = Animated.timing(progress, { toValue: 1, duration: durationMs, easing: Easing.linear, useNativeDriver: true });
@@ -30,7 +32,7 @@ export function FirstRideCelebration({ onStarted }: { onStarted: () => void }) {
       const alpha = progress.interpolate({ inputRange: [0, start, start + 192 / durationMs, end - 576 / durationMs, end, 1], outputRange: [0, 0, 1, 1, 0, 0], extrapolate: 'clamp' });
       return <Animated.View key={i} style={[styles.piece, { backgroundColor: confettiColors[i % confettiColors.length], opacity: alpha, transform: [{ translateX: Animated.multiply(travel, Math.cos(angle) * distance) }, { translateY: Animated.multiply(travel, Math.sin(angle) * distance + 60) }, { rotate: travel.interpolate({ inputRange: [0, 1], outputRange: ['0deg', `${(i % 2 ? 1 : -1) * (220 + i * 31)}deg`] }) }] }]} />;
     })}
-    <Animated.View style={[styles.ticket, { opacity, transform: [{ scale }] }]}>
+    <Animated.View style={[styles.ticket, { opacity, transform: [{ scale: Animated.multiply(scale, displayScale) }] }]}>
       <Text style={styles.label}>A GIFT FOR YOU</Text>
       <View style={styles.titleRow}><Text style={styles.first}>1st</Text><View><Text style={styles.ride}>RIDE</Text><Text style={styles.free}>FREE*</Text></View></View>
       <View style={styles.divider} />
@@ -40,7 +42,7 @@ export function FirstRideCelebration({ onStarted }: { onStarted: () => void }) {
 }
 
 const styles = StyleSheet.create({
-  overlay: { ...StyleSheet.absoluteFillObject, justifyContent: 'center', alignItems: 'center', zIndex: 100 },
+  overlay: { ...StyleSheet.absoluteFillObject, justifyContent: 'center', alignItems: 'center', zIndex: 100, elevation: 20 },
   ticket: { width: 198, height: 198, borderRadius: 21, borderWidth: 2, borderColor: '#258b4b', backgroundColor: '#fffdf6', justifyContent: 'center', alignItems: 'center', padding: 14, elevation: 10 },
   label: { color: '#258b4b', fontSize: 10, fontWeight: '800', letterSpacing: 1.5, textAlign: 'center', alignSelf: 'stretch' },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 10, marginBottom: 8 },

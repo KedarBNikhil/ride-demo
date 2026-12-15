@@ -41,7 +41,9 @@ async function send(sample: PendingSample): Promise<boolean> {
   if (!error) return true;
   // Terminal-state and authorization failures cannot become valid later; do
   // not endlessly retain them. Transient/network failures remain queued.
-  if (/Started ride not found/i.test(error.message)) {
+  const authFailure = /JWT|not authenticated|authentication required/i.test(error.message);
+  const missingSession = authFailure && !(await supabase.auth.getSession()).data.session;
+  if (/Started ride not found|SESSION_REPLACED/i.test(error.message) || missingSession) {
     // A terminal backend state can be observed by the task before the UI gets
     // its Realtime event. Stop the persisted native task immediately.
     if (Platform.OS !== 'web' && await Location.hasStartedLocationUpdatesAsync(ACTIVE_RIDE_GPS_TASK)) await Location.stopLocationUpdatesAsync(ACTIVE_RIDE_GPS_TASK);

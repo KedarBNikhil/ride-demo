@@ -1,5 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { finishGoogleRoutesCall, GoogleRoutesDailyCapError, reserveGoogleRoutesCall } from '../_shared/googleRoutesDailyCap.ts';
+import { currentPhoneSession } from '../_shared/currentPhoneSession.ts';
 
 type Coordinate = { latitude: number; longitude: number };
 type Route = { distanceMeters: number; durationSeconds: number; encodedPolyline: string };
@@ -158,6 +159,7 @@ Deno.serve(async (request) => {
   if (!token) return fail('Authentication required', 401);
   const { data: userData, error: userError } = await admin.auth.getUser(token);
   if (userError || !userData.user) return fail('Authentication required', 401);
+  if (!await currentPhoneSession(admin, token, userData.user.id)) return fail('SESSION_REPLACED', 401);
   const body = await request.json().catch(() => null) as Record<string, unknown> | null;
   const action = body?.action;
   if (typeof action !== 'string') return fail('Action is required');

@@ -18,6 +18,7 @@ import {
 } from 'recharts';
 import { Badge, Card, ErrorBlock, LoadingBlock, PageHeader, StatCard, StatusBadge } from '@/components/ui';
 import { DataTable } from '@/components/DataTable';
+import { RideHistory } from '@/components/RideHistory';
 import { fetchCancellationBreakdown, fetchDailyStats, fetchLiveRides, fetchOnlineCaptains, fetchOverviewCounts } from '@/lib/api';
 import type { LiveRideRow } from '@/lib/api';
 import { formatCompact, formatFare, relativeTime, titleize } from '@/lib/format';
@@ -214,6 +215,7 @@ export function OverviewPage() {
           )}
         </Card>
       </div>
+      <RideHistory />
     </>
   );
 }

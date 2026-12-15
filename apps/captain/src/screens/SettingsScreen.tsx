@@ -8,7 +8,7 @@ import { colors, layout, radii, fontFamily, fontSize } from '../theme';
 import { ScreenShell } from '../components/ScreenShell';
 import { useDialog } from '../components/ThemedDialog';
 import { rideDispatchService, type ReceivedRating } from '../services/rideDispatch';
-import { getCurrentProfile, type CurrentProfile } from '../services/currentProfile';
+import { getCaptainVehicleType, getCurrentProfile, type CaptainVehicleType, type CurrentProfile } from '../services/currentProfile';
 import { deleteCurrentAccount, logoutCurrentDevice } from '../services/accountDeletion';
 import { selectionHaptic } from '../utils/haptics';
 
@@ -98,6 +98,7 @@ export function SettingsScreen({
   const dialog = useDialog();
   const [receivedRating, setReceivedRating] = useState<ReceivedRating | null>(null);
   const [currentProfile, setCurrentProfile] = useState<CurrentProfile | null>(null);
+  const [vehicleType, setVehicleType] = useState<CaptainVehicleType | null>(null);
   const [deletingAccount, setDeletingAccount] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [languageOpen, setLanguageOpen] = useState(false);
@@ -116,6 +117,12 @@ export function SettingsScreen({
     void getCurrentProfile().then(setCurrentProfile).catch(() => setCurrentProfile(null));
     return undefined;
   }, [profile]));
+  useFocusEffect(useCallback(() => {
+    if (!profile || ratingRole !== 'captain') return undefined;
+    let active = true;
+    void getCaptainVehicleType().then((vehicle) => { if (active) setVehicleType(vehicle); }).catch(() => { if (active) setVehicleType(null); });
+    return () => { active = false; };
+  }, [profile, ratingRole]));
   const confirmDeleteAccount = () => {
     if (!ratingRole || deletingAccount || loggingOut) return;
     dialog({
@@ -176,6 +183,7 @@ export function SettingsScreen({
         <View style={styles.profileDetails}>
           <Text style={styles.profileName}>{currentProfile?.name ?? '—'}</Text>
           <Text style={styles.profilePhone}>{displayPhoneNumber(currentProfile?.phone)}</Text>
+          {ratingRole === 'captain' && <Text style={styles.profilePhone}>{t('captain.vehicleType')}: {vehicleType ? t(`rides.${vehicleType}`) : '—'}</Text>}
         </View>
       </View>}
       <View style={styles.section}>
@@ -242,18 +250,18 @@ export function SettingsScreen({
         <Text style={styles.sectionLabel}>{t('profile.account')}</Text>
         <View style={styles.groupedRows}>
           {ratingRole === 'captain' && <Pressable onPress={onIncentives} accessibilityRole="button" style={styles.groupedRow}>
-            <Text style={styles.chipName}>{t('captain.incentives.title')}</Text><Text style={styles.rowChevron}>›</Text>
+            <Text style={[styles.chipName, styles.groupedRowText]}>{t('captain.incentives.title')}</Text><Text style={styles.rowChevron}>›</Text>
           </Pressable>}
           {ratingRole === 'captain' && <Pressable onPress={onDocuments} accessibilityRole="button" style={styles.groupedRow}>
-            <Text style={styles.chipName}>{t('captain.yourDocuments')}</Text>
+            <Text style={[styles.chipName, styles.groupedRowText]}>{t('captain.yourDocuments')}</Text>
             <Text style={styles.rowChevron}>›</Text>
           </Pressable>}
           {ratingRole === 'captain' && <Pressable onPress={onPayoutDetails} accessibilityRole="button" style={styles.groupedRow}>
-            <Text style={styles.chipName}>{t('captain.editPayoutDetails')}</Text>
+            <Text style={[styles.chipName, styles.groupedRowText]}>{t('captain.editPayoutDetails')}</Text>
             <Text style={styles.rowChevron}>›</Text>
           </Pressable>}
           <Pressable onPress={onAbout} accessibilityRole="button" style={styles.groupedRow}>
-            <Text style={styles.chipName}>{t('profile.about')}</Text>
+            <Text style={[styles.chipName, styles.groupedRowText]}>{t('profile.about')}</Text>
             <Text style={styles.rowChevron}>›</Text>
           </Pressable>
         </View>
@@ -262,8 +270,8 @@ export function SettingsScreen({
       {profile && ratingRole === 'captain' && <View style={styles.section}>
         <Text style={styles.sectionLabel}>{t('profile.help')}</Text>
         <View style={styles.groupedRows}><Pressable onPress={onHelp} accessibilityRole="button" style={styles.groupedRow}>
-          <Text style={styles.chipName}>{t('captain.supportIssues.title')}</Text><Text style={styles.rowChevron}>›</Text>
-        </Pressable><Pressable onPress={onTrainingVideos} accessibilityRole="button" style={styles.groupedRow}><Text style={styles.chipName}>{t('captain.trainingVideos')}</Text><Text style={styles.rowChevron}>›</Text></Pressable></View>
+          <Text style={[styles.chipName, styles.groupedRowText]}>{t('captain.supportIssues.title')}</Text><Text style={styles.rowChevron}>›</Text>
+        </Pressable><Pressable onPress={onTrainingVideos} accessibilityRole="button" style={styles.groupedRow}><Text style={[styles.chipName, styles.groupedRowText]}>{t('captain.trainingVideos')}</Text><Text style={styles.rowChevron}>›</Text></Pressable></View>
       </View>}
 
       {profile && ratingRole && <Pressable onPress={() => { selectionHaptic(); void logout(); }} disabled={deletingAccount || loggingOut} accessibilityRole="button" style={[styles.logoutButton, loggingOut && styles.deleteAccountButtonDisabled]}>
@@ -368,7 +376,8 @@ const styles = StyleSheet.create({
   },
   rowChevron: { alignSelf: 'center', color: colors.textMuted, fontSize: 26 },
   groupedRows: { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, overflow: 'hidden' },
-  groupedRow: { alignItems: 'center', flexDirection: 'row', minHeight: layout.rowMinHeight, paddingHorizontal: layout.cardPaddingHorizontal },
+  groupedRow: { alignItems: 'center', flexDirection: 'row', gap: 12, justifyContent: 'space-between', minHeight: layout.rowMinHeight, paddingHorizontal: layout.cardPaddingHorizontal },
+  groupedRowText: { flexShrink: 1 },
   logoutButton: { alignItems: 'center', backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, justifyContent: 'center', minHeight: layout.rowMinHeight, paddingHorizontal: layout.cardPaddingHorizontal },
   logoutText: { color: colors.textPrimary, fontFamily, fontSize: fontSize.md, fontWeight: '900' },
   deleteAccountButton: { alignItems: 'center', borderColor: colors.error, borderRadius: radii.md, borderWidth: 1, justifyContent: 'center', minHeight: layout.rowMinHeight, paddingHorizontal: layout.cardPaddingHorizontal },

@@ -731,12 +731,14 @@ export function LocationPickerScreen({
   const [target, setTarget] = useState<LocationTarget>(initialTarget);
   const [gpsLoading, setGpsLoading] = useState(false);
   const [pinMode, setPinMode] = useState(false);
+  const [pinMapVisible, setPinMapVisible] = useState(false);
   const [cataloguePin, setCataloguePin] = useState<OfflineLocation | null>(null);
   useFocusEffect(useCallback(() => {
     if (!pinMode) return undefined;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       setCataloguePin(null);
       setPinMode(false);
+      setPinMapVisible(false);
       return true;
     });
     return () => subscription.remove();
@@ -949,18 +951,9 @@ export function LocationPickerScreen({
     }
   };
 
-  if (pinMode) {
-    return <PinDropPicker
-      target={target}
-      initialCoordinate={cataloguePin ? cataloguePin.coordinate : (target === 'pickup' ? ride.pickupCoordinate : ride.dropCoordinate)}
-      initialAddress={cataloguePin ? (cataloguePin.labelKey ? t(`location.${cataloguePin.labelKey}`) : cataloguePin.label) : undefined}
-      requiresManualPin={Boolean(cataloguePin && !cataloguePin.coordinate)}
-      onBack={() => { setCataloguePin(null); setPinMode(false); }}
-      onConfirm={(address, coordinate) => { choosePlace(address, coordinate); setCataloguePin(null); setPinMode(false); }}
-    />;
-  }
-
   return (
+    <View style={{ flex: 1 }}>
+    <View style={{ flex: 1 }} pointerEvents={pinMode ? 'none' : 'auto'} accessibilityElementsHidden={pinMode} importantForAccessibility={pinMode ? 'no-hide-descendants' : 'auto'}>
     <ScreenShell
       back={onBack}
       title={t('location.rideLocationsTitle')}
@@ -1005,13 +998,26 @@ export function LocationPickerScreen({
         </View>
         <View style={styles.locationQuickActions}>
           <Pressable onPress={useGps} disabled={gpsLoading} accessibilityRole="button" style={styles.locationQuickAction}><Text style={styles.locationQuickActionText} numberOfLines={1}>{gpsLoading ? t('location.gpsLoading') : t('location.gps')}</Text></Pressable>
-          <Pressable onPress={() => setPinMode(true)} accessibilityRole="button" style={styles.locationQuickAction}><Text style={styles.locationQuickActionText} numberOfLines={1}>{t('location.dropPin')}</Text></Pressable>
+          <Pressable onPress={() => { Keyboard.dismiss(); setFocused(false); setPinMapVisible(false); setPinMode(true); }} accessibilityRole="button" style={styles.locationQuickAction}><Text style={styles.locationQuickActionText} numberOfLines={1}>{t('location.dropPin')}</Text></Pressable>
         </View>
         {resolution[target] === 'failed' && <Text style={[styles.locationResolution, styles.locationResolutionFailed]}>{t('location.addressNotLocated')}</Text>}
         {pickerAreaMessage && <Text accessibilityRole="alert" style={[styles.locationResolution, styles.locationResolutionFailed]}>{pickerAreaMessage}</Text>}
         <PrimaryButton label={t('location.showRideOptions')} onPress={onContinue} disabled={!ready} />
       </>
     </ScreenShell>
+    </View>
+    {pinMode && <View style={[StyleSheet.absoluteFill, { opacity: pinMapVisible ? 1 : 0 }]} pointerEvents={pinMapVisible ? 'auto' : 'none'} accessibilityElementsHidden={!pinMapVisible} importantForAccessibility={pinMapVisible ? 'auto' : 'no-hide-descendants'}>
+      <PinDropPicker
+        target={target}
+        initialCoordinate={cataloguePin ? cataloguePin.coordinate : (target === 'pickup' ? ride.pickupCoordinate : ride.dropCoordinate)}
+        initialAddress={cataloguePin ? (cataloguePin.labelKey ? t(`location.${cataloguePin.labelKey}`) : cataloguePin.label) : undefined}
+        requiresManualPin={Boolean(cataloguePin && !cataloguePin.coordinate)}
+        onMapVisible={() => setPinMapVisible(true)}
+        onBack={() => { setCataloguePin(null); setPinMode(false); setPinMapVisible(false); }}
+        onConfirm={(address, coordinate) => { choosePlace(address, coordinate); setCataloguePin(null); setPinMode(false); setPinMapVisible(false); }}
+      />
+    </View>}
+    </View>
   );
 }
 
@@ -1036,7 +1042,7 @@ function LocationFieldCaret() {
   return <Animated.View style={[styles.locationFieldCaret, { opacity }]} />;
 }
 
-function PinDropPicker({ target, initialCoordinate, initialAddress, requiresManualPin, onBack, onConfirm }: { target: LocationTarget; initialCoordinate?: Coordinate; initialAddress?: string; requiresManualPin?: boolean; onBack: () => void; onConfirm: (address: string, coordinate: Coordinate) => void }) {
+function PinDropPicker({ target, initialCoordinate, initialAddress, requiresManualPin, onMapVisible, onBack, onConfirm }: { target: LocationTarget; initialCoordinate?: Coordinate; initialAddress?: string; requiresManualPin?: boolean; onMapVisible: () => void; onBack: () => void; onConfirm: (address: string, coordinate: Coordinate) => void }) {
   const { t } = useTranslation();
   const { bottomInset } = useBottomTabBarMetrics();
   const mapRef = useRef<MapView>(null);
@@ -1049,6 +1055,12 @@ function PinDropPicker({ target, initialCoordinate, initialAddress, requiresManu
   const [hasPlacedPin, setHasPlacedPin] = useState(!requiresManualPin);
   const [userLocation, setUserLocation] = useState<Coordinate | null>(null);
   const [gpsLoading, setGpsLoading] = useState(false);
+
+  useEffect(() => {
+    // Google Maps may never report loaded when tiles are unavailable.
+    const fallback = setTimeout(onMapVisible, 2000);
+    return () => clearTimeout(fallback);
+  }, []);
 
   const resolveAddress = (next: Coordinate) => {
     if (timer.current) clearTimeout(timer.current);
@@ -1089,6 +1101,7 @@ function PinDropPicker({ target, initialCoordinate, initialAddress, requiresManu
     <ScheduledMap
       ref={mapRef}
       provider={mapProvider}
+      onMapLoaded={onMapVisible}
       initialRegion={{ ...coordinate, latitudeDelta: 0.012, longitudeDelta: 0.012 }}
       onRegionChangeComplete={(region) => {
         const next = { latitude: region.latitude, longitude: region.longitude };
@@ -1584,7 +1597,7 @@ export function BookingConfirmScreen({
   };
   if (missingLocation) return <View style={styles.bookingRouteRecovery}><ActivityIndicator /></View>;
   return (
-    <ScreenShell back={onBack} title={t('screens.bookingConfirm')}>
+    <ScreenShell back={onBack} title={t('screens.bookingConfirm')} footer={<PrimaryButton label={booking ? t('login.pleaseWait') : t('rides.book')} onPress={() => { void book(); }} disabled={booking || !offerReady} />}>
       <View style={[styles.summaryCard, shadows.card]}>
         <SummaryRow label={t('rides.pickup')} value={ride.pickup} icon="●" locationTone="pickup" />
         <SummaryRow label={t('rides.drop')} value={ride.drop} icon="●" locationTone="drop" />
@@ -1594,7 +1607,6 @@ export function BookingConfirmScreen({
         {ride.selectedOffer && !offerReady && <Text style={styles.promotionUnavailable}>{offers || offerLoadFailed ? (i18n.language?.startsWith('te') ? 'ఆఫర్ అందుబాటులో లేదు. వెనక్కి వెళ్లి మళ్లీ ఎంచుకోండి.' : 'Offer unavailable. Go back and choose again.') : t('login.pleaseWait')}</Text>}
       </View>
       <OutstandingBalanceCard />
-      <PrimaryButton label={booking ? t('login.pleaseWait') : t('rides.book')} onPress={() => { void book(); }} disabled={booking || !offerReady} />
     </ScreenShell>
   );
 }

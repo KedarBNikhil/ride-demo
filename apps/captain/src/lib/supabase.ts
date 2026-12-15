@@ -1,7 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
+import { fetch as expoFetch } from 'expo/fetch';
 import 'react-native-url-polyfill/auto';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { getProductionConfigStatus } from '../config/productionConfig';
 
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
@@ -15,6 +16,10 @@ export const isSupabaseConfigured = productionConfigStatus.ok;
  * type avoids manufacturing a client from incomplete production credentials.
  */
 export const supabase = isSupabaseConfigured ? createClient(url!, publishableKey!, {
+  // React Native's default fetch defers response callbacks via a JS timer,
+  // which can pause while the UI is backgrounded. Expo's native fetch lets
+  // session refreshes and background location responses complete there.
+  global: { fetch: Platform.OS === 'android' ? expoFetch as typeof fetch : fetch },
   auth: {
     storage: AsyncStorage,
     autoRefreshToken: true,

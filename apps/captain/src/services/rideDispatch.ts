@@ -548,6 +548,13 @@ export const rideDispatchService = {
     if (error) throw error;
     return Boolean(data?.is_online);
   },
+  async refreshCaptainLocation(location: Coordinate, recordedAt: number) {
+    const { data, error } = await requireClient().rpc('captain_refresh_online_location', {
+      p_latitude: location.latitude, p_longitude: location.longitude, p_recorded_at: new Date(recordedAt).toISOString(),
+    });
+    if (error) throw error;
+    return data === true;
+  },
 
   async getCaptainOfferResolution(offerId: string): Promise<'accepted_by_other' | 'accepted_by_you' | 'pending' | 'unavailable'> {
     const { data, error } = await requireClient().rpc('captain_offer_resolution', { p_offer_id: offerId });

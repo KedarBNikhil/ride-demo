@@ -20,9 +20,10 @@ type Props = {
   keyboardAvoiding?: boolean;
   scrollRef?: React.RefObject<ScrollView | null>;
   rightAction?: { label: string; onPress: () => void; disabled?: boolean };
+  footer?: React.ReactNode;
 };
 
-export function ScreenShell({ children, back, title, noHeader = false, keyboardAvoiding = false, scrollRef, rightAction }: Props) {
+export function ScreenShell({ children, back, title, noHeader = false, keyboardAvoiding = false, scrollRef, rightAction, footer }: Props) {
   const content = (
     <ScrollView
       ref={scrollRef}
@@ -35,7 +36,7 @@ export function ScreenShell({ children, back, title, noHeader = false, keyboardA
   );
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
+    <SafeAreaView style={styles.safe} edges={footer ? ['top', 'left', 'right', 'bottom'] : ['top', 'left', 'right']}>
       {!noHeader && (
         <ScreenHeader back={back} title={title} rightAction={rightAction} />
       )}
@@ -44,11 +45,12 @@ export function ScreenShell({ children, back, title, noHeader = false, keyboardA
           {content}
         </KeyboardAvoidingView>
       ) : content}
+      {footer && <View style={styles.footer}>{footer}</View>}
     </SafeAreaView>
   );
 }
 
-export function ScreenHeader({ back, title, rightAction }: Omit<Props, 'children' | 'noHeader' | 'keyboardAvoiding' | 'scrollRef'>) {
+export function ScreenHeader({ back, title, rightAction }: Omit<Props, 'children' | 'noHeader' | 'keyboardAvoiding' | 'scrollRef' | 'footer'>) {
   const { t } = useTranslation();
   return <View style={styles.header}>
     {back ? <Pressable accessibilityRole="button" accessibilityLabel={t('actions.back')} onPress={back} style={styles.backBtn} hitSlop={12}><Text style={styles.backText}>‹</Text></Pressable> : <View style={styles.backPlaceholder} />}
@@ -63,6 +65,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bg,
   },
   content: { flex: 1 },
+  footer: { paddingHorizontal: layout.screenHorizontalPadding, paddingTop: 8, paddingBottom: 12 },
   header: {
     alignItems: 'center',
     backgroundColor: colors.bg,

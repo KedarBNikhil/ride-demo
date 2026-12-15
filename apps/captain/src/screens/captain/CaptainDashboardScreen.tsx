@@ -5,7 +5,7 @@ import * as Location from 'expo-location';
 import { useAudioPlayer } from 'expo-audio';
 import MapView from 'react-native-maps';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, Easing, LayoutAnimation, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Animated, AppState, Easing, LayoutAnimation, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { supabase } from '../../lib/supabase';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
@@ -13,6 +13,8 @@ import { useTranslation } from 'react-i18next';
 import { LiveLocationMap, type LiveCoordinate } from '../../components/LiveLocationMap';
 import { rideDispatchService, type CaptainActiveRide, type CaptainRideRequest, type DispatchRide } from '../../services/rideDispatch';
 import { registerPushNotifications } from '../../services/pushNotifications';
+import { onlinePresence } from '../../services/onlinePresence';
+import { isUsablePresenceTimestamp } from '../../services/presenceLocationAge';
 import { IncomingRideRequestSheet } from './IncomingRideRequestSheet';
 import { colors, fontFamily, fontFamilyBold, fontFamilyExtraBold, fontFamilySemiBold, fontSize, layout, radii, shadows } from '../../theme';
 import { captainEarningsService } from '../../services/captainEarnings';
@@ -30,8 +32,11 @@ function AnalyticsRow({ Icon, label, value, last }: { Icon: LucideIcon; label: s
 export function CaptainDashboardScreen({ completedRideId, onCreditHandled, online, timeoutNotice, onToggle, onSettings, onBookings, onEarnings, onRequest, request, onAccept, onReject, requestCycle, onResumeRide, onTraining }: { onTraining: () => void; completedRideId?: string; onCreditHandled?: () => void; online: boolean; timeoutNotice?: string | null; onToggle: () => void; onSettings: () => void; onBookings?: () => void; onEarnings?: () => void; onRequest: (request: CaptainRideRequest | null) => void; request: CaptainRideRequest | null; onAccept: () => Promise<void>; onReject: () => void; requestCycle: number; onResumeRide?: (ride: CaptainActiveRide) => void }) {
   const { t, i18n } = useTranslation(); const { bottomInset, tabBarHeight } = useBottomTabBarMetrics(); const mapRef = useRef<MapView>(null); const [location, setLocation] = useState<LiveCoordinate | null>(null); const [locationUnavailable, setLocationUnavailable] = useState(false); const [availabilitySaving, setAvailabilitySaving] = useState(false); const [availabilityError, setAvailabilityError] = useState(false); const [today, setToday] = useState({ earnings: 0, trips: 0, bonuses: 0 }); const [todayAnalytics, setTodayAnalytics] = useState<Awaited<ReturnType<typeof captainEarningsService.getDailyAnalytics>>>(null); const [expandedMetric, setExpandedMetric] = useState<'earnings' | 'trips' | null>(null);
   const [outsideServiceArea, setOutsideServiceArea] = useState(false);
+  const [backgroundUnavailable, setBackgroundUnavailable] = useState(false);
   const outsideTransition = useRef(false);
   const availabilitySequence = useRef(0);
+  const latestLocation = useRef<LiveCoordinate | null>(null);
+  const latestLocationAt = useRef(0);
   const goingOffline = useRef(false);
   const [trainingComplete, setTrainingComplete] = useState<boolean | null>(null);
   useFocusEffect(useCallback(() => { let active = true; void getTrainingCompletion().then(rows => { if (active) setTrainingComplete(rows.length === 3); }).catch(() => { if (active) setTrainingComplete(null); }); return () => { active = false; }; }, []));
@@ -101,7 +106,17 @@ export function CaptainDashboardScreen({ completedRideId, onCreditHandled, onlin
   };
   const publishAvailability = (position: Location.LocationObject) => {
     if (goingOffline.current) return;
+    // Android can deliver a cached fix immediately after returning to the app.
+    // Do not send it as fresh presence; the next location fix will update it.
+    if (!isUsablePresenceTimestamp(position.timestamp)) {
+      void requestFreshLocation().then((fresh) => {
+        if (!goingOffline.current && isUsablePresenceTimestamp(fresh.timestamp)) publishAvailability(fresh);
+      }).catch(() => setLocationUnavailable(true));
+      return;
+    }
     const coordinate = { latitude: position.coords.latitude, longitude: position.coords.longitude };
+    latestLocation.current = coordinate;
+    latestLocationAt.current = position.timestamp;
     setLocation(coordinate);
     setLocationUnavailable(false);
     const sequence = ++availabilitySequence.current;
@@ -110,12 +125,19 @@ export function CaptainDashboardScreen({ completedRideId, onCreditHandled, onlin
       if (!inside) {
         setOutsideServiceArea(true);
         await rideDispatchService.setCaptainAvailability(false, coordinate);
+        await onlinePresence.stop().catch(() => undefined);
         if (!outsideTransition.current) { outsideTransition.current = true; onToggle(); }
       } else {
         setOutsideServiceArea(false);
-        await rideDispatchService.setCaptainAvailability(true, coordinate);
+        const stillOnline = await rideDispatchService.refreshCaptainLocation(coordinate, position.timestamp);
+        if (!stillOnline && sequence === availabilitySequence.current && !goingOffline.current) {
+          void onlinePresence.stop().catch(() => undefined);
+          onToggle();
+          return;
+        }
+        if (sequence === availabilitySequence.current && !goingOffline.current) setAvailabilityError(false);
       }
-    }).catch(() => setAvailabilityError(true));
+    }).catch(() => { if (sequence === availabilitySequence.current && !goingOffline.current) setAvailabilityError(true); });
     return coordinate;
   };
   useEffect(() => {
@@ -141,6 +163,14 @@ export function CaptainDashboardScreen({ completedRideId, onCreditHandled, onlin
     return () => { active = false; availabilitySequence.current += 1; subscription?.remove(); };
   }, [online]);
   useEffect(() => { void registerPushNotifications('captain').catch(() => undefined); }, []);
+  useEffect(() => {
+    if (!online) return;
+    let active = true;
+    const start = () => { if (AppState.currentState === 'active') void Promise.all([rideDispatchService.getCaptainAvailability(), rideDispatchService.getCaptainActiveRide()]).then(async ([available, ride]) => { if (!active || !available || ride || AppState.currentState !== 'active') return; if (!(await onlinePresence.ensurePermission(i18n.language))) { if (active) setBackgroundUnavailable(true); return; } if (!active) return; await onlinePresence.start(); if (active) setBackgroundUnavailable(false); }).catch(() => { if (active) setBackgroundUnavailable(true); }); };
+    start();
+    const subscription = AppState.addEventListener('change', (state) => { if (state === 'active') start(); });
+    return () => { active = false; subscription.remove(); };
+  }, [online]);
   const initialCameraSet = useRef(false);
   useEffect(() => {
     if (!location || initialCameraSet.current) return;
@@ -154,10 +184,27 @@ export function CaptainDashboardScreen({ completedRideId, onCreditHandled, onlin
   useEffect(() => { if (!online) return; return rideDispatchService.subscribeToCaptainOffers(onRequest); }, [online, onRequest, requestCycle]);
   useEffect(() => {
     if (!online) return;
-    const refreshAvailability = () => { if (location && !goingOffline.current) void rideDispatchService.setCaptainAvailability(true, location).catch(() => setAvailabilityError(true)); };
+    let active = true;
+    const refreshAvailability = () => {
+      const coordinate = latestLocation.current;
+      if (!coordinate || goingOffline.current) return;
+      if (!isUsablePresenceTimestamp(latestLocationAt.current)) {
+        void requestFreshLocation().then((position) => { if (active) publishAvailability(position); }).catch(() => { if (active) setLocationUnavailable(true); });
+        return;
+      }
+      const sequence = availabilitySequence.current;
+      void rideDispatchService.refreshCaptainLocation(coordinate, latestLocationAt.current).then((stillOnline) => {
+        if (sequence !== availabilitySequence.current || goingOffline.current) return;
+        if (!stillOnline) { void onlinePresence.stop().catch(() => undefined); onToggle(); return; }
+        setAvailabilityError(false);
+      }).catch(() => {
+        if (sequence === availabilitySequence.current && !goingOffline.current) setAvailabilityError(true);
+      });
+    };
     const timer = setInterval(refreshAvailability, 60_000);
-    return () => clearInterval(timer);
-  }, [location, online]);
+    const appState = AppState.addEventListener('change', (state) => { if (state === 'active') void requestFreshLocation().then((position) => { if (active) publishAvailability(position); }).catch(() => { if (active) setLocationUnavailable(true); }); });
+    return () => { active = false; clearInterval(timer); appState.remove(); };
+  }, [online]);
   const toggleAvailability = async () => {
     if (availabilitySaving) return;
     setAvailabilitySaving(true);
@@ -168,19 +215,25 @@ export function CaptainDashboardScreen({ completedRideId, onCreditHandled, onlin
         goingOffline.current = true;
         availabilitySequence.current += 1;
         await rideDispatchService.setCaptainAvailability(false);
+        await onlinePresence.stop().catch(() => undefined);
       } else {
         const existing = await Location.getForegroundPermissionsAsync();
         const permission = existing.status === 'granted' ? existing : await Location.requestForegroundPermissionsAsync();
         if (permission.status !== 'granted') throw new Error('LOCATION_PERMISSION_DENIED');
+        if (!(await onlinePresence.ensurePermission(i18n.language))) { setBackgroundUnavailable(true); return; }
         const cached = await Location.getLastKnownPositionAsync({ maxAge: 60_000, requiredAccuracy: 500 });
         const initial = cached ?? await requestFreshLocation();
         const coordinate = { latitude: initial.coords.latitude, longitude: initial.coords.longitude };
+        latestLocation.current = coordinate;
+        latestLocationAt.current = initial.timestamp;
         setLocation(coordinate);
         if (!(await isInsideServiceArea(coordinate))) { setOutsideServiceArea(true); return; }
         outsideTransition.current = false;
         goingOffline.current = false;
         await rideDispatchService.setCaptainAvailability(true, coordinate);
         if (!(await rideDispatchService.getCaptainAvailability())) { setOutsideServiceArea(true); return; }
+        try { await onlinePresence.start(); } catch (error) { await rideDispatchService.setCaptainAvailability(false); throw error; }
+        setBackgroundUnavailable(false);
       }
       onToggle();
     } catch {
@@ -206,6 +259,7 @@ export function CaptainDashboardScreen({ completedRideId, onCreditHandled, onlin
     {request ? <IncomingRideRequestSheet request={request} onAccept={onAccept} onReject={onReject} bottomOffset={tabBarHeight} /> : <DraggableMapSheet key={trainingComplete === false ? 'training' : 'regular'} bottom={tabBarHeight} collapsedHeight={trainingComplete === false ? 280 : 238} expandOnChange={expandedMetric} style={shadows.card} contentContainerStyle={[styles.sheetContent, { paddingBottom: 20 + bottomInset }]}>
         {trainingComplete === false ? <View><Text style={trainingMessageStyle}>{t('captain.trainingRequiredMessage')}</Text><Pressable accessibilityRole="button" onPress={onTraining} style={[styles.toggle, styles.toggleOffline]}><Text style={styles.toggleText}>{t('captain.trainingCompleteAction')}</Text></Pressable></View> : trainingComplete === null ? <Text style={styles.sheetHint}>{t('captain.trainingChecking')}</Text> : <Pressable accessibilityRole="switch" accessibilityState={{ checked: online, disabled: availabilitySaving }} disabled={availabilitySaving} onPress={() => { selectionHaptic(); void toggleAvailability(); }} style={[styles.toggle, online ? styles.toggleOnline : styles.toggleOffline, availabilitySaving && styles.toggleDisabled]}><View style={[styles.knob, online && styles.knobOnline]} /><Text style={styles.toggleText}>{t(availabilitySaving ? 'captain.updatingAvailability' : online ? 'captain.goOffline' : 'captain.goOnline')}</Text></Pressable>}
         {availabilityError && <Text accessibilityRole="alert" style={styles.availabilityError}>{t('captain.availabilityUpdateFailed')}</Text>}
+        {backgroundUnavailable && <Text accessibilityRole="alert" style={styles.availabilityError}>{t('captain.backgroundAvailabilityUnavailable')}</Text>}
         <View key={expandedMetric ? 'expanded' : 'collapsed'} style={[styles.summaryRow, expandedMetric && { flexDirection: expandedMetric === 'trips' ? 'column-reverse' : 'column', flexWrap: 'nowrap' }]}>
           <Pressable accessibilityRole="button" accessibilityState={{ expanded: expandedMetric === 'earnings' }} onPress={() => toggleMetric('earnings')} style={[analyticsStyles.metricTile, expandedMetric && { width: '100%', flexBasis: 'auto', flexGrow: 0, flexShrink: 0 }, expandedMetric === 'earnings' && analyticsStyles.metricTileExpanded]}><View style={cardValueStyles.row}><IndianRupee color={colors.primaryDark} size={19} strokeWidth={2.2} /><Text style={cardValueStyles.value} numberOfLines={1} adjustsFontSizeToFit>{formatFare(today.earnings)}</Text></View><Text style={styles.summaryLabel}>{t('captain.todayEarnings')}</Text>{expandedMetric === 'earnings' && <View style={analyticsStyles.metricDetails}><AnalyticsRow Icon={CarFront} label={t('captain.tripEarnings')} value={formatFare(todayAnalytics?.total_earnings ?? (today.earnings - today.bonuses))} /><AnalyticsRow Icon={Gift} label={t('captain.bonuses')} value={formatFare(today.bonuses)} /><AnalyticsRow Icon={IndianRupee} label={t('captain.totalToday')} value={formatFare(today.earnings)} /><AnalyticsRow Icon={ReceiptText} label={t('captain.lastRideEarning')} value={todayAnalytics?.last_ride_earnings == null ? '—' : formatFare(todayAnalytics.last_ride_earnings)} last /></View>}</Pressable>
           <Pressable accessibilityRole="button" accessibilityState={{ expanded: expandedMetric === 'trips' }} onPress={() => toggleMetric('trips')} style={[analyticsStyles.metricTile, expandedMetric && { width: '100%', flexBasis: 'auto', flexGrow: 0, flexShrink: 0 }, expandedMetric === 'trips' && analyticsStyles.metricTileExpanded]}><View style={cardValueStyles.row}><Route color={colors.primaryDark} size={19} strokeWidth={2.2} /><Text style={cardValueStyles.value} numberOfLines={1} adjustsFontSizeToFit>{today.trips}</Text></View><Text style={styles.summaryLabel}>{t('captain.todayTrips')}</Text>{expandedMetric === 'trips' && <View style={analyticsStyles.metricDetails}><AnalyticsRow Icon={CarFront} label={t('captain.todayTrips')} value={String(todayAnalytics?.completed_rides ?? today.trips)} /><AnalyticsRow Icon={Route} label={t('captain.kmsDriven')} value={`${Number(todayAnalytics?.ride_km ?? 0).toFixed(1)} km`} /><AnalyticsRow Icon={Route} label={t('captain.lastRideKm')} value={todayAnalytics?.last_ride_km == null ? '—' : `${Number(todayAnalytics.last_ride_km).toFixed(1)} km`} last /></View>}</Pressable>

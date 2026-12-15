@@ -44,7 +44,7 @@ export function LaunchWaitingScreen() {
                 <Text style={styles.label}>{labels[i]}</Text>
               </View>)}
             </View>
-            <Text style={styles.date}>14 DEC • 9:00 AM</Text>
+            <Text style={styles.date}>14 DEC • 9:15 AM</Text>
           </View>
           <View style={styles.offerBlock}>
           <View style={styles.offerRow}><Text style={styles.offer} numberOfLines={1} adjustsFontSizeToFit>FIRST SAWAARI FREE</Text><Text style={styles.asterisk}>*</Text></View>

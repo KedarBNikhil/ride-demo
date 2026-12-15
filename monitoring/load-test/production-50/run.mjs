@@ -82,7 +82,7 @@ async function main(){
   const customer=customers.find(a=>a.id===ride.customer);
   const race=index%3===2;
   const cancellation=race?rpc(customer,'customer_cancel_ride',{p_ride_id:ride.id,p_reason_code:'change_plans',p_reason_detail:null}):null;
-  const responses=await all(attempts);ride.accept_responses=responses.map(x=>x.status);ride.cancellation_race=race;
+  const responses=await all(attempts);ride.accept_responses=responses.map(x=>({status:x.status,error:x.data?.error}));ride.cancellation_race=race;
   if(responses.filter(x=>x.status===200).length>(race?1:1)||(!race&&responses.filter(x=>x.status===200).length!==1)||responses.some(x=>![200,409].includes(x.status)))throw Error('Acceptance correctness check failed');
   if(cancellation)await cancellation;else await rpc(customer,'customer_cancel_ride',{p_ride_id:ride.id,p_reason_code:'change_plans',p_reason_detail:null});
  }));

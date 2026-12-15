@@ -1,4 +1,4 @@
-export const LAUNCH_AT_MS = Date.parse('2026-12-14T03:30:00Z'); // 9:00 AM IST
+export const LAUNCH_AT_MS = Date.parse('2026-12-14T03:45:00Z'); // 9:15 AM IST
 
 export function getLaunchCountdown(nowMs: number) {
   const total = Math.max(0, Math.ceil((LAUNCH_AT_MS - nowMs) / 1000));

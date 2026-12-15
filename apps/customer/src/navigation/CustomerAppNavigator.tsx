@@ -24,6 +24,7 @@ import { SaveAddressPickerScreen, SavedAddressesScreen } from '../screens/SavedA
 import { customerRideLifecycle, isCustomerActiveRideStatus, rideDispatchService, type DispatchRide, type RideStatus } from '../services/rideDispatch';
 import { configurePushNotifications, registerPushNotifications, subscribeToCustomerRideNotificationResponses } from '../services/pushNotifications';
 import { supabase } from '../lib/supabase';
+import { watchSessionTakeover } from '../services/sessionTakeover';
 import { missingCustomerBookingLocation, toReusableCustomerBookingDraft, withNearbyBookingPoint } from '../services/customerBookingDraft';
 import { customerSessionChanged, shouldRefreshCustomerOnResume } from './customerRefreshPolicy';
 import { colors } from '../theme';
@@ -49,6 +50,7 @@ const bookingRetryRoutes = [{ name: 'CustomerHome' as never }, { name: 'Location
 type CustomerRideResolution = 'resolving' | 'active' | 'none';
 
 export function CustomerAppNavigator() {
+  useEffect(() => watchSessionTakeover(), []);
   const [language, setLanguage] = useState<AppLanguage>('en');
   const [hasLanguage, setHasLanguage] = useState<boolean | null>(null);
   const [i18n] = useState(() => createAppI18n('en'));

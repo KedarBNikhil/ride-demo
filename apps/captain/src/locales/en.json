@@ -451,6 +451,7 @@
     "goOffline": "Go offline",
     "updatingAvailability": "Updating status…",
     "availabilityUpdateFailed": "Could not update your status. Please try again.",
+    "backgroundAvailabilityUnavailable": "Background ride availability could not start. Check your location permission and connection, then try again.",
     "waiting": "Waiting for nearby ride requests",
     "requestTitle": "New ride request",
     "rideFare": "Ride fare",

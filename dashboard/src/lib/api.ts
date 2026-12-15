@@ -81,6 +81,38 @@ export async function fetchLiveRides(): Promise<LiveRideRow[]> {
   return rows ?? [];
 }
 
+export interface RideHistoryRow {
+  id: string; customer_id: string; captain_id: string | null; ride_type: string; status: string;
+  pickup_address: string; drop_address: string; requested_at: string; completed_at: string | null;
+  cancellation_actor: string | null; cancellation_reason_code: string | null;
+  customer_name: string | null; captain_name: string | null;
+  issues: { source: string; reason: string; status: string; note: string | null }[];
+}
+
+export async function fetchRideHistory(start: string | null, end: string | null, page: number): Promise<{ rides: RideHistoryRow[]; hasMore: boolean }> {
+  let query = supabase!.from('rides').select('id,customer_id,captain_id,ride_type,status,pickup_address,drop_address,requested_at,completed_at,cancellation_actor,cancellation_reason_code').order('requested_at', { ascending: false }).order('id', { ascending: false });
+  if (start) query = query.gte('requested_at', start);
+  if (end) query = query.lt('requested_at', end);
+  const rows = await unwrap(() => query.range(page * 25, page * 25 + 25));
+  const hasMore = (rows?.length ?? 0) > 25;
+  const rides = (rows ?? []).slice(0, 25);
+  if (!rides.length) return { rides: [], hasMore };
+  const ids = rides.map((r) => r.id);
+  const profileIds = [...new Set(rides.flatMap((r) => [r.customer_id, r.captain_id]).filter((id): id is string => Boolean(id)))];
+  const [profiles, customerIssues, captainIssues] = await Promise.all([
+    unwrap(() => supabase!.from('profiles').select('id,full_name,phone').in('id', profileIds)),
+    unwrap(() => supabase!.from('customer_payment_issues').select('ride_id,reason,status,customer_note').in('ride_id', ids)),
+    unwrap(() => supabase!.from('captain_payment_issues').select('ride_id,reason,status,captain_note').in('ride_id', ids)),
+  ]);
+  const names = new Map((profiles ?? []).map((p) => [p.id, p.full_name || p.phone]));
+  return { hasMore, rides: rides.map((r) => ({ ...r, customer_name: names.get(r.customer_id) ?? null, captain_name: r.captain_id ? names.get(r.captain_id) ?? null : null,
+    issues: [
+      ...(customerIssues ?? []).filter((i) => i.ride_id === r.id).map((i) => ({ source: 'Customer', reason: i.reason, status: i.status, note: i.customer_note })),
+      ...(captainIssues ?? []).filter((i) => i.ride_id === r.id).map((i) => ({ source: 'Captain', reason: i.reason, status: i.status, note: i.captain_note })),
+    ],
+  })) };
+}
+
 async function countRows(table: string, column?: string, value?: string): Promise<number> {
   let query = supabase!.from(table).select('1', { count: 'exact', head: true });
   if (column && value) query = query.eq(column, value);
