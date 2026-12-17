@@ -8,7 +8,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, AppState, Easing, LayoutAnimation, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { supabase } from '../../lib/supabase';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import { useTranslation } from 'react-i18next';
 import { LiveLocationMap, type LiveCoordinate } from '../../components/LiveLocationMap';
 import { rideDispatchService, type CaptainActiveRide, type CaptainRideRequest, type DispatchRide } from '../../services/rideDispatch';
@@ -31,6 +31,7 @@ const trainingMessageStyle = { color: colors.textPrimary, fontFamily: fontFamily
 function AnalyticsRow({ Icon, label, value, last }: { Icon: LucideIcon; label: string; value: string; last?: boolean }) { return <View style={[analyticsStyles.analyticsRow, last && analyticsStyles.lastRow]}><Icon color={colors.primaryDark} size={19} /><Text style={analyticsStyles.analyticsLabel}>{label}</Text><Text style={analyticsStyles.analyticsValue}>{value}</Text></View>; }
 export function CaptainDashboardScreen({ completedRideId, onCreditHandled, online, timeoutNotice, onToggle, onSettings, onBookings, onEarnings, onRequest, request, onAccept, onReject, requestCycle, onResumeRide, onTraining }: { onTraining: () => void; completedRideId?: string; onCreditHandled?: () => void; online: boolean; timeoutNotice?: string | null; onToggle: () => void; onSettings: () => void; onBookings?: () => void; onEarnings?: () => void; onRequest: (request: CaptainRideRequest | null) => void; request: CaptainRideRequest | null; onAccept: () => Promise<void>; onReject: () => void; requestCycle: number; onResumeRide?: (ride: CaptainActiveRide) => void }) {
   const { t, i18n } = useTranslation(); const { bottomInset, tabBarHeight } = useBottomTabBarMetrics(); const mapRef = useRef<MapView>(null); const [location, setLocation] = useState<LiveCoordinate | null>(null); const [locationUnavailable, setLocationUnavailable] = useState(false); const [availabilitySaving, setAvailabilitySaving] = useState(false); const [availabilityError, setAvailabilityError] = useState(false); const [today, setToday] = useState({ earnings: 0, trips: 0, bonuses: 0 }); const [todayAnalytics, setTodayAnalytics] = useState<Awaited<ReturnType<typeof captainEarningsService.getDailyAnalytics>>>(null); const [expandedMetric, setExpandedMetric] = useState<'earnings' | 'trips' | null>(null);
+  const focused = useIsFocused();
   const [outsideServiceArea, setOutsideServiceArea] = useState(false);
   const [backgroundUnavailable, setBackgroundUnavailable] = useState(false);
   const outsideTransition = useRef(false);
@@ -141,7 +142,7 @@ export function CaptainDashboardScreen({ completedRideId, onCreditHandled, onlin
     return coordinate;
   };
   useEffect(() => {
-    if (!online) return;
+    if (!online || !focused) return;
     let active = true;
     let subscription: Location.LocationSubscription | null = null;
     const start = async () => {
@@ -161,7 +162,7 @@ export function CaptainDashboardScreen({ completedRideId, onCreditHandled, onlin
     };
     void start();
     return () => { active = false; availabilitySequence.current += 1; subscription?.remove(); };
-  }, [online]);
+  }, [online, focused]);
   useEffect(() => { void registerPushNotifications('captain').catch(() => undefined); }, []);
   useEffect(() => {
     if (!online) return;
@@ -183,7 +184,7 @@ export function CaptainDashboardScreen({ completedRideId, onCreditHandled, onlin
   useEffect(() => { void rideDispatchService.getCaptainActiveRide().then((ride) => { if (ride) onResumeRide?.(ride); }).catch(() => undefined); }, [onResumeRide]);
   useEffect(() => { if (!online) return; return rideDispatchService.subscribeToCaptainOffers(onRequest); }, [online, onRequest, requestCycle]);
   useEffect(() => {
-    if (!online) return;
+    if (!online || !focused) return;
     let active = true;
     const refreshAvailability = () => {
       const coordinate = latestLocation.current;
@@ -204,7 +205,7 @@ export function CaptainDashboardScreen({ completedRideId, onCreditHandled, onlin
     const timer = setInterval(refreshAvailability, 60_000);
     const appState = AppState.addEventListener('change', (state) => { if (state === 'active') void requestFreshLocation().then((position) => { if (active) publishAvailability(position); }).catch(() => { if (active) setLocationUnavailable(true); }); });
     return () => { active = false; clearInterval(timer); appState.remove(); };
-  }, [online]);
+  }, [online, focused]);
   const toggleAvailability = async () => {
     if (availabilitySaving) return;
     setAvailabilitySaving(true);

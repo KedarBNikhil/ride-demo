@@ -262,9 +262,10 @@ Deno.serve(async (request) => {
       const offerAssignmentId = draft?.offerAssignmentId;
       if (offerAssignmentId != null && (typeof offerAssignmentId !== 'string' || !/^[0-9a-f-]{36}$/i.test(offerAssignmentId))) return fail('Invalid offer');
       const args = { p_quote_id: quoteId, p_customer_id: userData.user.id, p_ride_type: kind, p_pickup_address: pickupAddress, p_drop_address: dropAddress, p_passenger_count: passengerCount };
-      const { data: rideId, error } = offerAssignmentId
-        ? await admin.rpc('consume_google_route_quote_with_offer', { ...args, p_assignment_id: offerAssignmentId })
-        : await admin.rpc('consume_google_route_quote', args);
+      const deviceId = typeof body?.deviceId === 'string' ? body.deviceId : null;
+      const { data: rideId, error } = await admin.rpc('consume_google_route_quote_for_device', {
+        ...args, p_assignment_id: offerAssignmentId ?? null, p_device_id: deviceId,
+      });
       if (error || typeof rideId !== 'string') throw error ?? new Error('Ride request was not created');
       return response({ rideId });
     }
@@ -302,7 +303,7 @@ Deno.serve(async (request) => {
       const destination = coordinate({ latitude: activeRide?.drop_latitude, longitude: activeRide?.drop_longitude });
       if (!activeRide || !origin || !destination) return response({ offerId: null, remainingDistanceMeters: null });
       const { route, callId } = await computeRoute(origin, destination, 'manual_refresh');
-      await admin.from('google_routes_call_log').update({ ride_id: activeRide.id }).eq('id', callId);
+      if (callId) await admin.from('google_routes_call_log').update({ ride_id: activeRide.id }).eq('id', callId);
       if (route.distanceMeters > 500) return response({ offerId: null, remainingDistanceMeters: route.distanceMeters });
       const { data: offerId, error: offerError } = await admin.rpc('offer_near_completion_ride', {
         p_captain_id: userData.user.id,
@@ -358,7 +359,7 @@ Deno.serve(async (request) => {
         return fail(acceptanceError.message, 409);
       }
       if (acceptanceError || !ride) throw acceptanceError ?? new Error('Ride offer could not be accepted');
-      await admin.from('google_routes_call_log').update({ ride_id: (ride as Record<string, unknown>).id }).eq('id', callId);
+      if (callId) await admin.from('google_routes_call_log').update({ ride_id: (ride as Record<string, unknown>).id }).eq('id', callId);
       return response({ ride, route });
     }
 

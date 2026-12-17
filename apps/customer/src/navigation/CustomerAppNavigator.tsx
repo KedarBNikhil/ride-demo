@@ -161,7 +161,7 @@ export function CustomerAppNavigator() {
       if (isStale()) return null;
       setCustomerRide({ ...customerRideFromDispatch(ride), ...(pickupOtp ? { pickupOtp } : {}) }); setCustomerRideStatus(ride.status); setCustomerRideResolution('active');
       if (ride.status === 'arrived' && !pickupOtp) void rideDispatchService.issueCustomerPickupOtp(ride.id).then((otp) => { if (otp) setCustomerRide((current) => current.id === ride.id ? { ...current, pickupOtp: otp } : current); }).catch(() => undefined);
-      if (customerBookingRouteNames.has(currentRouteName() ?? '')) openCurrentCustomerRide(ride); return ride;
+      if (customerBookingRouteNames.has(currentRouteName() ?? '') || (currentRouteName() === 'RideConfirmed' && (ride.status === 'searching' || ride.status === 'requested'))) openCurrentCustomerRide(ride); return ride;
     })();
     activeRideSyncRef.current = sync;
     try { return await sync; } finally { activeRideSyncRef.current = null; if (customerRideSyncPendingRef.current) { customerRideSyncPendingRef.current = false; void reconcileCurrentCustomerRide().catch(() => undefined); } }
