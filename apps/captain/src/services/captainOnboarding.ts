@@ -4,7 +4,7 @@ import { registerPushNotifications } from './pushNotifications';
 import { createProductionAuthService } from './productionAuth';
 import { normalizeAccountHolder, normalizeAccountNumber, normalizeIfsc, normalizeUpi, payoutIsValid } from '../utils/payoutValidation';
 
-export type CaptainProfile = { name: string; language: AppLanguage; vehicleType: 'bike' | 'auto' | null; vehiclePlateNumber: string };
+export type CaptainProfile = { name: string; language: AppLanguage; vehicleType: 'bike' | 'auto' | null; vehiclePlateNumber: string; referralCode?: string };
 export type CaptainAccountStatus = 'unauthenticated' | 'new' | 'draft' | 'submitted' | 'approved' | 'rejected';
 export type CaptainOnboardingRoute = 'signup' | 'profile' | 'documents' | 'payout' | 'review';
 export type CaptainAccount = { status: CaptainAccountStatus; profile: CaptainProfile; onboardingRoute: CaptainOnboardingRoute };
@@ -122,6 +122,10 @@ export const captainOnboardingService = {
       status: 'draft',
     }, { onConflict: 'user_id' });
     if (error) throw error;
+    if (profile.referralCode !== undefined) {
+      const { error: referralError } = await client.rpc('captain_set_referral_code', { p_code: profile.referralCode });
+      if (referralError) throw referralError;
+    }
     return { ...profile, vehiclePlateNumber, id: user.id };
   },
   async saveDocuments(documents: Record<CaptainDocumentType, CaptainDocumentPair>) {

@@ -12,6 +12,7 @@ import { FraudPage } from '@/pages/FraudPage';
 import { CaptainSettlementsPage } from '@/pages/CaptainSettlementsPage';
 import { CaptainDocumentChangesPage } from '@/pages/CaptainDocumentChangesPage';
 import { CaptainDocumentApprovalsPage } from '@/pages/CaptainDocumentApprovalsPage';
+import { CaptainReferralsPage } from '@/pages/CaptainReferralsPage';
 import { SystemHealthPage } from '@/pages/SystemHealthPage';
 import { CustomerOffersPage } from '@/pages/CustomerOffersPage';
 import { CaptainBonusesPage } from '@/pages/CaptainBonusesPage';
@@ -88,6 +89,7 @@ export default function App() {
         <Route path="captain-settlements" element={<CaptainSettlementsPage />} />
         <Route path="captain-document-changes" element={<CaptainDocumentChangesPage />} />
         <Route path="captain-document-approvals" element={<CaptainDocumentApprovalsPage />} />
+        <Route path="captain-referrals" element={<CaptainReferralsPage />} />
         <Route path="fraud" element={<FraudPage />} />
         <Route path="system-health" element={<SystemHealthPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />

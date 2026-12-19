@@ -16,6 +16,7 @@ const captainNavItems = [
   { to: '/captain-bonuses', label: 'Captain bonuses' },
   { to: '/captain-document-changes', label: 'Document changes' },
   { to: '/captain-document-approvals', label: 'Document approvals' },
+  { to: '/captain-referrals', label: 'Referrals' },
 ];
 
 export function DashboardLayout() {

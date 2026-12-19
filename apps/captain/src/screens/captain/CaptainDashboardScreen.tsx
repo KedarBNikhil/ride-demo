@@ -1,3 +1,4 @@
+import { WalletOverview } from './WalletOverview';
 import { getTrainingCompletion } from '../../services/captainTraining';
 import { indiaCalendarDate } from '../../utils/indiaDate';
 import { isInsideServiceArea } from '../../services/serviceArea';
@@ -274,18 +275,15 @@ export function CaptainDashboardScreen({ completedRideId, onCreditHandled, onlin
       <SafeAreaView style={styles.safe}><ScrollView contentContainerStyle={styles.bookings}>
         <Pressable accessibilityRole="button" onPress={() => setWalletOpen(false)}><Text style={styles.bookingAction}>‹ {t('captain.walletBack')}</Text></Pressable>
         <Text style={styles.bookingsTitle}>{t('captain.wallet')}</Text>
-        <Text style={styles.bottomDetail}>{t('captain.walletApprovedOnly')}</Text>
-        <Text style={styles.bottomDetail}>{t('captain.walletRidePaymentInfo')}</Text>
-        <Text style={styles.bottomTitle}>{t('captain.walletBalance', { amount: formatFare(walletBalance) })}</Text>
-        {!!walletError && <Text accessibilityRole="alert" style={styles.availabilityError}>{t(walletError)}</Text>}
-        {wallet.length === 0 && !walletError ? <Text style={styles.bookingsEmpty}>{t('captain.walletEmpty')}</Text> : null}
+        <WalletOverview balance={walletError ? '—' : formatFare(walletBalance)} empty={wallet.length === 0 && !walletError}>
+          {!!walletError && <Text accessibilityRole="alert" style={styles.availabilityError}>{t(walletError)}</Text>}
         {wallet.map((item) => <View key={item.id} style={styles.booking}>
           <Text style={styles.summaryValue}>+{formatFare(item.amount_paise / 100)} · {t(item.kind === 'free_ride' ? 'captain.walletFreeRide' : 'captain.walletBonus')}</Text>
           <Text style={styles.bottomDetail}>{new Date(item.created_at).toLocaleDateString(i18n.resolvedLanguage === 'te' ? 'te-IN' : 'en-IN')} · {item.kind === 'free_ride' && item.status === 'approved' ? t('captain.walletRideApproved') : t(`captain.walletStatus.${item.status}`, { defaultValue: item.status })}</Text>
           {!!item.review_note && item.status === 'rejected' && <Text style={styles.bottomDetail}>{item.review_note}</Text>}
           {item.kind === 'bonus' && item.status === 'approved' && <Pressable accessibilityRole="button" disabled={walletBusy} onPress={() => void requestCashout(item.id)} style={styles.bookingDetailsButton}><Text style={styles.bookingDetailsButtonText}>{t(walletBusy ? 'captain.walletRequesting' : 'captain.walletCashout')}</Text></Pressable>}
         </View>)}
-        <Text style={styles.bottomDetail}>{t('captain.walletManualPayout')}</Text>
+        </WalletOverview>
       </ScrollView></SafeAreaView>
     </Modal>
     <View style={[styles.tabBar, { minHeight: tabBarHeight, paddingBottom: 11 + bottomInset }]}>

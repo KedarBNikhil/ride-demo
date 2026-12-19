@@ -8,6 +8,7 @@ import type { AppLanguage } from '../i18n/createI18n';
 import { CaptainBookingsScreen, CaptainDashboardScreen } from '../screens/captain/CaptainDashboardScreen';
 import { CaptainEarningsScreen } from '../screens/captain/CaptainEarningsScreen';
 import { CaptainIncentivesScreen } from '../screens/captain/CaptainIncentivesScreen';
+import { CaptainReferralScreen } from '../screens/captain/CaptainReferralScreen';
 import { ToPickupScreen } from '../screens/captain/ToPickupScreen';
 import { StartRideScreen } from '../screens/captain/StartRideScreen';
 import { TripInProgressScreen } from '../screens/captain/TripInProgressScreen';
@@ -244,7 +245,8 @@ export function CaptainMainStack({ online, onToggle, onAvailabilityRestored, onL
     <Stack.Screen name="RideEarningsTraining">{({ navigation }) => <RideEarningsTrainingScreen onBack={() => navigation.goBack()} />}</Stack.Screen>
     <Stack.Screen name="GoOnlineTraining">{({ navigation }) => <GoOnlineTrainingScreen onBack={() => navigation.goBack()} />}</Stack.Screen>
     <Stack.Screen name="OnboardingTraining">{({ navigation }) => <OnboardingTrainingScreen onBack={() => navigation.goBack()} />}</Stack.Screen>
-    <Stack.Screen name="CaptainIncentives">{({ navigation }) => <CaptainIncentivesScreen onBack={() => navigation.goBack()} />}</Stack.Screen>
+    <Stack.Screen name="CaptainIncentives">{({ navigation }) => <CaptainIncentivesScreen onBack={() => navigation.goBack()} onOpenReferral={() => navigation.navigate('CaptainReferral')} />}</Stack.Screen>
+    <Stack.Screen name="CaptainReferral">{({ navigation }) => <CaptainReferralScreen onBack={() => navigation.goBack()} />}</Stack.Screen>
     <Stack.Screen name="Settings">{({ navigation }) => <SettingsScreen profile ratingRole="captain" onBack={() => navigation.goBack()} onLanguageChange={(language) => { void onLanguageChange(language).then(() => navigation.goBack()); }} onAbout={() => navigation.navigate('About')} onDocuments={() => navigation.navigate('YourDocuments')} onPayoutDetails={() => navigation.navigate('EditPayoutDetails')} onHelp={() => navigation.navigate('CaptainIssueHistory')} onTrainingVideos={() => navigation.navigate('TrainingVideos')} onIncentives={() => navigation.navigate('CaptainIncentives')} onAccountDeleted={onAccountDeleted} onLoggedOut={onLoggedOut} />}</Stack.Screen>
     <Stack.Screen name="YourDocuments">{({ navigation }) => <YourDocumentsScreen onBack={() => navigation.goBack()} />}</Stack.Screen>
     <Stack.Screen name="EditPayoutDetails">{({ navigation }) => <EditPayoutDetailsScreen onBack={() => navigation.goBack()} onEdit={(method) => navigation.navigate('EditPayoutForm', { method })} />}</Stack.Screen>
