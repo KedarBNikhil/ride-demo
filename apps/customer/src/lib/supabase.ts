@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
 import 'react-native-url-polyfill/auto';
+import { AppState } from 'react-native';
 import { getProductionConfigStatus } from '../config/productionConfig';
 
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
@@ -21,6 +22,18 @@ export const supabase = isSupabaseConfigured ? createClient(url!, publishableKey
     detectSessionInUrl: false,
   },
 }) : null;
+
+// Native timers can be suspended while the app is backgrounded. Resume the
+// Supabase refresh worker when the customer returns to the app.
+if (supabase) {
+  const client = supabase;
+  const updateAutoRefresh = (state: string | null) => {
+    if (state === 'active') client.auth.startAutoRefresh();
+    else client.auth.stopAutoRefresh();
+  };
+  updateAutoRefresh(AppState.currentState);
+  AppState.addEventListener('change', updateAutoRefresh);
+}
 
 export function getSupabaseClient() {
   if (!supabase) throw new Error(`PRODUCTION_CONFIGURATION_${productionConfigStatus.ok ? 'INVALID' : productionConfigStatus.reason}`);

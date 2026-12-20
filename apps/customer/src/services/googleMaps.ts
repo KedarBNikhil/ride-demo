@@ -7,12 +7,28 @@ export type RouteDistanceCandidate = { id: string; placeId?: string; coordinate?
 
 type MapsResponse<T> = { data?: T; error?: string };
 
+let refreshingMapsSession: Promise<string | null> | null = null;
+
+function refreshMapsSession(): Promise<string | null> {
+  if (!supabase) return Promise.resolve(null);
+  if (!refreshingMapsSession) {
+    const client = supabase;
+    refreshingMapsSession = (async () => {
+      const { data: current } = await client.auth.getSession();
+      if (!current.session) return null;
+      const { data, error } = await client.auth.refreshSession();
+      return error ? null : data.session?.access_token ?? null;
+    })().finally(() => { refreshingMapsSession = null; });
+  }
+  return refreshingMapsSession;
+}
+
 async function describeFunctionError(error: unknown): Promise<string> {
   const context = (error as { context?: Response }).context;
   if (context && typeof context.json === 'function') {
     try {
-      const payload = (await context.json()) as MapsResponse<unknown> | null;
-      if (payload?.error) return String(payload.error);
+      const payload = (await context.clone().json()) as (MapsResponse<unknown> & { message?: string }) | null;
+      if (payload?.error || payload?.message) return String(payload.error ?? payload.message);
     } catch {}
   }
   return error instanceof Error ? error.message : 'Google Maps is unavailable';
@@ -20,7 +36,15 @@ async function describeFunctionError(error: unknown): Promise<string> {
 
 async function invoke<T>(body: Record<string, unknown>): Promise<T> {
   if (!supabase) throw new Error('SUPABASE_NOT_CONFIGURED');
-  const { data, error } = await supabase.functions.invoke('ride-maps', { body });
+  let { data, error } = await supabase.functions.invoke('ride-maps', { body });
+  if (error && (error as { context?: Response }).context?.status === 401) {
+    const reason = await describeFunctionError(error);
+    // A replaced session must stay signed out; never try to revive it.
+    if (!reason.includes('SESSION_REPLACED')) {
+      const token = await refreshMapsSession();
+      if (token) ({ data, error } = await supabase.functions.invoke('ride-maps', { body, headers: { Authorization: `Bearer ${token}` } }));
+    }
+  }
   if (error) throw new Error(await describeFunctionError(error));
   const payload = data as MapsResponse<T> | null;
   if (!payload?.data) throw new Error(payload?.error ?? 'Google Maps is unavailable');
