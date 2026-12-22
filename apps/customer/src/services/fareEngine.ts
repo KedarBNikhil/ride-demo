@@ -2,7 +2,7 @@ export type FareRideType = 'bike' | 'auto';
 
 // Matches the server-side create_routed_ride tariff. Keep this version in
 // sync whenever either implementation changes.
-export const SOFT_LAUNCH_FARE_RULE_VERSION = 'google-routes-fare-v3-2026-12-01';
+export const SOFT_LAUNCH_FARE_RULE_VERSION = 'production-tiered-fare-2026-12-20';
 
 export type FareInput = {
   rideType: FareRideType;
@@ -37,7 +37,7 @@ type FareRule = {
 const FARE_RULES: Record<FareRideType, FareRule> = {
   auto: {
     includedTripMeters: 2_000,
-    baseFare: (passengers) => 25 * (1.5 ** (passengers - 1)),
+    baseFare: (passengers) => passengers === 3 ? 49 : 39,
     distanceBlockMeters: 100,
     distanceBlockFare: 1,
     pickupFreeMeters: 600,
@@ -45,13 +45,13 @@ const FARE_RULES: Record<FareRideType, FareRule> = {
     pickupBlockFare: 1,
   },
   bike: {
-    includedTripMeters: 2_500,
-    baseFare: () => 16,
+    includedTripMeters: 2_000,
+    baseFare: () => 20,
     distanceBlockMeters: 100,
-    distanceBlockFare: 1,
-    pickupFreeMeters: 800,
+    distanceBlockFare: 0.8,
+    pickupFreeMeters: 500,
     pickupBlockMeters: 100,
-    pickupBlockFare: 2,
+    pickupBlockFare: 1,
   },
 };
 
@@ -90,10 +90,16 @@ export function calculateFare(input: FareInput, at: Date = new Date()): FareBrea
 
   const rule = FARE_RULES[input.rideType];
   const baseFare = roundMoney(rule.baseFare(input.passengerCount));
-  const distanceSurcharge = roundMoney(blocksOver(input.tripDistanceMeters, rule.includedTripMeters, rule.distanceBlockMeters) * rule.distanceBlockFare);
+  const distanceBlocks = blocksOver(input.tripDistanceMeters, rule.includedTripMeters, rule.distanceBlockMeters);
+  const fullDistanceSurcharge = input.rideType === 'auto'
+    ? (Math.min(distanceBlocks, 20) * 70 + Math.max(0, distanceBlocks - 20) * 100) / 100
+    : (Math.min(distanceBlocks, 20) * 80 + Math.max(0, distanceBlocks - 20) * 40) / 100;
+  const distanceSurcharge = roundMoney(Math.max(0, fullDistanceSurcharge - (input.rideType === 'auto' ? 5 : 2)));
   const pickupSurcharge = input.pickupDistanceMeters == null ? 0 : roundMoney(blocksOver(input.pickupDistanceMeters, rule.pickupFreeMeters, rule.pickupBlockMeters) * rule.pickupBlockFare);
-  const normalFare = roundFareHalfDown(baseFare + distanceSurcharge + pickupSurcharge);
-  const total = isNightSurchargeTime(at) ? roundFareHalfDown(normalFare * 1.25) : normalFare;
+  const bikeBaseDiscount = input.rideType === 'bike' ? Math.max(0, 2 - fullDistanceSurcharge) : 0;
+  const normalFare = roundFareHalfDown(baseFare - bikeBaseDiscount + distanceSurcharge + (input.rideType === 'bike' ? 0 : pickupSurcharge));
+  const tripTotal = isNightSurchargeTime(at) ? roundFareHalfDown(normalFare * 1.25) : normalFare;
+  const total = tripTotal + (input.rideType === 'bike' ? pickupSurcharge : 0);
   return {
     ruleVersion: SOFT_LAUNCH_FARE_RULE_VERSION,
     rideType: input.rideType,
@@ -103,7 +109,7 @@ export function calculateFare(input: FareInput, at: Date = new Date()): FareBrea
     baseFare,
     distanceSurcharge,
     pickupSurcharge,
-    nightSurcharge: total - normalFare,
+    nightSurcharge: tripTotal - normalFare,
     total,
   };
 }

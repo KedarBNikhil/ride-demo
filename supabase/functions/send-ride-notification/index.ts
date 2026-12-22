@@ -1,4 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { shouldAlertStalePresence, stalePresenceMessage } from './stalePresence.ts';
 
 const corsHeaders = { 'Content-Type': 'application/json' };
 const supabase = createClient(
@@ -27,6 +28,9 @@ let firebaseToken: { value: string; expiresAt: number } | null = null;
 function notificationsFor(payload: WebhookPayload): RideNotification[] {
   const record = payload.record ?? {};
   const oldRecord = payload.old_record ?? {};
+  if (payload.table === 'captain_stale_presence' && payload.type === 'ALERT' && typeof record.user_id === 'string') {
+    return [{ userId: record.user_id, variant: 'captain', ...stalePresenceMessage(typeof record.preferred_language === 'string' ? record.preferred_language : null), data: { type: 'captain_stale_presence' }, collapseId: 'captain-stale-presence' }];
+  }
   if (payload.type === 'UPDATE' && payload.table === 'captain_onboarding_documents' && typeof record.user_id === 'string' && record.verification_status !== oldRecord.verification_status) {
     const names: Record<string, string> = { license: 'Driving licence', rc: 'Vehicle RC', aadhar: 'Aadhaar' };
     const document = names[String(record.document_type)] ?? 'Document';
@@ -225,6 +229,17 @@ Deno.serve(async (request) => {
   const notifications = notificationsFor(payload);
   let delivered = 0;
   for (const notification of notifications) {
+    if (notification.data.type === 'captain_stale_presence') {
+      // The captain may have recovered or gone offline while this webhook was queued.
+      const { data: availability, error: availabilityError } = await supabase.from('captain_availability')
+        .select('is_online, updated_at').eq('captain_id', notification.userId).maybeSingle();
+      if (availabilityError) return Response.json({ error: availabilityError.message }, { status: 500, headers: corsHeaders });
+      if (!shouldAlertStalePresence(availability, false)) continue;
+      const { data: activeRide, error: rideError } = await supabase.from('rides').select('id')
+        .eq('captain_id', notification.userId).in('status', ['accepted', 'arrived', 'in_progress']).limit(1);
+      if (rideError) return Response.json({ error: rideError.message }, { status: 500, headers: corsHeaders });
+      if (!shouldAlertStalePresence(availability, Boolean(activeRide?.length))) continue;
+    }
     if (notification.data.type === 'customer_support_message' && typeof notification.data.issueId === 'string') {
       const { data: issue, error: issueError } = await supabase.from('customer_payment_issues').select('customer_id, ride_id').eq('id', notification.data.issueId).maybeSingle();
       if (issueError) return Response.json({ error: issueError.message }, { status: 500, headers: corsHeaders });

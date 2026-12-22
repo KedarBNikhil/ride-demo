@@ -41,7 +41,7 @@ export function configurePushNotifications() {
       const Messaging = require('@react-native-firebase/messaging') as typeof import('@react-native-firebase/messaging');
       Messaging.onMessage(Messaging.getMessaging(), (message) => {
         const type = message.data?.type;
-        if (typeof type !== 'string' || !['captain_document_action_needed', 'captain_document_verified', 'captain_document_resubmitted', 'captain_account_ready'].includes(type)) return;
+        if (typeof type !== 'string' || !['captain_document_action_needed', 'captain_document_verified', 'captain_document_resubmitted', 'captain_account_ready', 'captain_stale_presence'].includes(type)) return;
         if (!message.notification?.title || !message.notification.body) return;
         void Notifications.scheduleNotificationAsync({ content: { title: message.notification.title, body: message.notification.body, data: { type }, sound: 'default' }, trigger: null });
       });

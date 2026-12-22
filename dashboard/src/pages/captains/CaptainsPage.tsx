@@ -7,11 +7,12 @@ import { DataTable } from '@/components/DataTable';
 import { fetchCaptainRollups } from '@/lib/api';
 import type { CaptainRollup } from '@/lib/types';
 import { formatAccountId, formatDate, formatDuration, formatFare, titleize } from '@/lib/format';
+import { captainPresence } from '@/lib/captainPresence';
 
 export function CaptainsPage() {
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
-  const rollups = useQuery({ queryKey: ['captain-rollups'], queryFn: fetchCaptainRollups });
+  const rollups = useQuery({ queryKey: ['captain-rollups'], queryFn: fetchCaptainRollups, refetchInterval: 15_000 });
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -30,12 +31,13 @@ export function CaptainsPage() {
       (rollups.data ?? []).reduce(
         (acc, c) => ({
           captains: acc.captains + 1,
-          online: acc.online + (c.is_online ? 1 : 0),
+          online: acc.online + (captainPresence(c.is_online, c.presence_updated_at) === 'online' ? 1 : 0),
           earnings: acc.earnings + Number(c.lifetime_earnings),
         }),
         { captains: 0, online: 0, earnings: 0 },
       ),
-    [rollups.data],
+    // The timestamp ages even when React Query structurally shares unchanged rows.
+    [rollups.data, rollups.dataUpdatedAt],
   );
 
   if (rollups.isLoading) return <LoadingBlock label="Loading captains…" />;
@@ -66,7 +68,8 @@ export function CaptainsPage() {
                 <div>
                   <div className="flex items-center gap-2 font-medium text-slate-800">
                     {c.getValue<string>() ?? 'Unnamed'}
-                    {c.row.original.is_online ? <Badge tone="green">online</Badge> : null}
+                    {captainPresence(c.row.original.is_online, c.row.original.presence_updated_at) === 'online' ? <Badge tone="green">online</Badge> : null}
+                    {captainPresence(c.row.original.is_online, c.row.original.presence_updated_at) === 'stale' ? <Badge tone="amber">location stale</Badge> : null}
                     {c.row.original.open_payment_issues > 0 ? (
                       <Badge tone="red">{c.row.original.open_payment_issues} issue(s)</Badge>
                     ) : null}

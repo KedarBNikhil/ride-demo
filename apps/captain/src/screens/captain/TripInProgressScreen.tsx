@@ -125,7 +125,7 @@ export function TripInProgressScreen({ request, onBack, onEndRide, onOpenChat }:
       </View>
       <Pressable accessibilityRole="button" onPress={() => { selectionHaptic(); onEndRide(); }} style={styles.arrivedButton}><Text style={styles.arrivedText}>{t('captain.endRide')}</Text></Pressable>
     </DraggableMapSheet>
-    {nextRideOffer && <IncomingRideRequestSheet request={nextRideOffer} bottomOffset={tabBarHeight} onReject={() => { const offer = nextRideOffer; hasNextRide.current = false; setNextRideOffer(null); if (offer) void rideDispatchService.respondToOffer(offer.offerId, false); }} onAccept={async () => { const offer = nextRideOffer; if (!offer) return; await rideDispatchService.respondToOffer(offer.offerId, true); hasNextRide.current = true; setNextRideOffer(null); setNextRideAccepted(true); }} />}
+    {nextRideOffer && <IncomingRideRequestSheet request={nextRideOffer} bottomOffset={tabBarHeight} onReject={() => { const offer = nextRideOffer; hasNextRide.current = false; setNextRideOffer(null); if (offer) void rideDispatchService.respondToOffer(offer.offerId, false); }} onAccept={async (quoteId) => { const offer = nextRideOffer; if (!offer) return; await rideDispatchService.respondToOffer(offer.offerId, true, quoteId); hasNextRide.current = true; setNextRideOffer(null); setNextRideAccepted(true); }} />}
   </SafeAreaView>;
 }
 function Stat({ label, value }: { label: string; value: string }) { return <View style={styles.stat}><Text style={styles.statLabel}>{label}</Text><Text style={styles.statValue}>{value}</Text></View>; }

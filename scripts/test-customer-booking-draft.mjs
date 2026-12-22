@@ -70,7 +70,7 @@ test('every Customer retry entry point uses the shared draft and confirmation gu
   assert.match(navigator, /clearCustomerRide[\s\S]*toReusableCustomerBookingDraft/);
   assert.match(navigator, /onCancel[\s\S]*toReusableCustomerBookingDraft/);
   assert.match(navigator, /onOpenRide[\s\S]*toReusableCustomerBookingDraft\(selectedRide\)[\s\S]*missingCustomerBookingLocation\(bookingDraft\)/);
-  assert.match(navigator, /onNext=\{\(bookingRide\)[\s\S]*missingCustomerBookingLocation\(bookingRide\)[\s\S]*navigate\('BookingConfirm', \{ bookingRide \}\)/);
+  assert.match(navigator, /onNext=\{\(bookingRide\)[\s\S]*missingCustomerBookingLocation\(bookingRide\)[\s\S]*navigate\('BookingConfirm', \{ bookingRide: \{ \.\.\.bookingRide,/);
   assert.match(navigator, /route\.params[\s\S]*bookingRide[\s\S]*onBook=\{async \(confirmedRide, rideId\)[\s\S]*setCustomerRide\(customerRideRef\.current\)/);
   assert.match(confirmation, /missingCustomerBookingLocation\(ride\)[\s\S]*onInvalidRoute\(missingLocation\)/);
 });

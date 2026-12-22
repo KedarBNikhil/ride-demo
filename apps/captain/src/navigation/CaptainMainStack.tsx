@@ -155,18 +155,7 @@ export function CaptainMainStack({ online, onToggle, onAvailabilityRestored, onL
         void rideDispatchService.respondToOffer(offerId, false).catch(() => undefined);
         return;
       }
-      if (action === 'accept') {
-        if (acceptingOfferId.current === offerId) return;
-        acceptingOfferId.current = offerId;
-        incomingRideAlertService.stop(offerId);
-        void dismissCaptainOfferNotification({ rideId, offerId }).catch(() => undefined);
-        void rideDispatchService.respondToOffer(offerId, true).then(async () => {
-          await onlinePresence.stop().catch(() => undefined);
-          dismissRequest(offer);
-          if (captainNavigationRef.isReady()) captainNavigationRef.navigate('CaptainMain', { screen: 'ToPickup', params: { request: offer } });
-        }).catch(() => undefined).finally(() => { acceptingOfferId.current = null; });
-        return;
-      }
+      if (action === 'accept') { presentRequest(offer); return; }
       presentRequest(offer);
     }).catch(() => undefined);
   }), [dismissRequest, presentRequest]);
@@ -194,14 +183,14 @@ export function CaptainMainStack({ online, onToggle, onAvailabilityRestored, onL
     return !availability && !ride && !requestRef.current && captainNavigationRef.getCurrentRoute()?.name === 'CaptainHome';
   }, [online]);
   const rejectRequest = () => { const active = request; dismissRequest(active); if (active) void rideDispatchService.respondToOffer(active.offerId, false); };
-  const acceptRequest = async () => {
+  const acceptRequest = async (quoteId: string) => {
     const active = request;
     if (!active || acceptingOfferId.current) return;
     acceptingOfferId.current = active.offerId;
     incomingRideAlertService.stop(active.offerId);
     void dismissCaptainOfferNotification({ rideId: active.rideId, offerId: active.offerId }).catch(() => undefined);
     try {
-      await rideDispatchService.respondToOffer(active.offerId, true);
+      await rideDispatchService.respondToOffer(active.offerId, true, quoteId);
       await onlinePresence.stop().catch(() => undefined);
       dismissRequest(active);
       if (captainNavigationRef.isReady()) captainNavigationRef.navigate('CaptainMain', { screen: 'ToPickup', params: { request: active } });

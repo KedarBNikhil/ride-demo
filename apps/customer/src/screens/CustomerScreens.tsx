@@ -33,7 +33,7 @@ import Svg, { Circle, Line, Path } from 'react-native-svg';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { useTranslation } from 'react-i18next';
-import { BadgePercent, CalendarClock, Check, ChevronRight, CircleCheck, CircleUserRound, Gift, House, MapPin, MessageCircle, Phone, Tag, Wallet } from 'lucide-react-native';
+import { BadgePercent, CalendarClock, Check, ChevronRight, CircleCheck, CircleUserRound, Gift, House, MapPin, MessageCircle, Phone, Tag, UserRound, Wallet } from 'lucide-react-native';
 import { PrimaryButton } from '../components/PrimaryButton';
 import { useDialog } from '../components/ThemedDialog';
 import { ScreenHeader, ScreenShell } from '../components/ScreenShell';
@@ -45,7 +45,7 @@ import { isCustomerActiveRideStatus, rideDispatchService, type AssignedCaptainDe
 import { googleMapsService, type NearbyPlace, type PlaceSuggestion, type RouteDistanceCandidate } from '../services/googleMaps';
 import { offlineLocationCatalogue, type OfflineLocation } from '../services/offlineLocationCatalogue';
 import { decodeGooglePolyline } from '../utils/polyline';
-import { calculateFare, calculateOfferCustomerCharge, isNightSurchargeTime } from '../services/fareEngine';
+import { calculateFare, calculateOfferCustomerCharge, isNightSurchargeTime, roundFareHalfDown } from '../services/fareEngine';
 import { legalOperator } from '../legal/legalDocuments';
 import { emergencyContactsService } from '../services/emergencyContacts';
 import { straightLineDistanceMeters } from '../services/distanceProvider';
@@ -213,7 +213,12 @@ function getCustomerFareDisplay({ kind, passengerCount, routeQuote, promotion, b
     ? calculateFare({ rideType: kind, passengerCount: kind === 'bike' ? 1 : passengerCount, tripDistanceMeters: routeQuote.distanceMeters })
     : null;
   const calculatedEstimate = calculatedFare?.total ?? null;
-  const originalEstimatedFare = backendRide ? Number(backendRide.estimated_fare ?? calculatedEstimate ?? 0) : calculatedEstimate;
+  const hasLaunchFare = ['prod-bike-launch-offer-v1', 'prod-auto-launch-offer-v1'].includes(backendRide?.pricing_rule_version ?? '');
+  const launchTripFare = hasLaunchFare && backendRide
+    ? roundFareHalfDown(Number(backendRide.base_fare ?? 0) + Math.max(0, Number(backendRide.distance_surcharge ?? 0) - (kind === 'bike' ? 2 : 5)))
+    : null;
+  const launchEstimate = launchTripFare == null ? null : Number(backendRide?.night_surcharge ?? 0) > 0 ? roundFareHalfDown(launchTripFare * 1.25) : launchTripFare;
+  const originalEstimatedFare = backendRide ? launchEstimate ?? Number(backendRide.estimated_fare ?? calculatedEstimate ?? 0) : calculatedEstimate;
   let eligibilityDistance = routeDistanceMeters;
   if (promotion?.policy_code === 'staging-pilot-first-radius-20261214') {
     eligibilityDistance = null;
@@ -227,8 +232,8 @@ function getCustomerFareDisplay({ kind, passengerCount, routeQuote, promotion, b
   }
   const promotionAvailable = Boolean(promotion?.promotion_enabled && promotion.remaining_free_rides > 0 && eligibilityDistance != null && eligibilityDistance <= promotion.maximum_free_distance_meters);
   const isFree = backendRide ? backendRide.customer_charge_type === 'free' && Number(backendRide.customer_charge_amount ?? 0) === 0 : promotionAvailable;
-  const finalFare = backendRide?.final_fare == null ? null : Number(backendRide.final_fare);
-  return { originalEstimatedFare, customerCharge: backendRide ? Number(backendRide.customer_charge_amount ?? finalFare ?? originalEstimatedFare ?? 0) : isFree ? 0 : originalEstimatedFare, finalFare, routeDistanceMeters, isFree, promotionAvailable, nightSurcharge: backendRide ? Number(backendRide.night_surcharge ?? 0) : calculatedFare?.nightSurcharge ?? 0 };
+  const finalFare = backendRide?.final_fare == null ? null : launchEstimate == null ? Number(backendRide.final_fare) : launchEstimate + Number(backendRide.pickup_surcharge ?? 0);
+  return { originalEstimatedFare, customerCharge: backendRide ? Number(backendRide.customer_charge_amount ?? finalFare ?? originalEstimatedFare ?? 0) : isFree ? 0 : originalEstimatedFare, finalFare, routeDistanceMeters, isFree, promotionAvailable, nightSurcharge: launchEstimate != null && launchTripFare != null ? launchEstimate - launchTripFare : backendRide ? Number(backendRide.night_surcharge ?? 0) : calculatedFare?.nightSurcharge ?? 0 };
 }
 
 function applyTargetedOffer(display: CustomerFareDisplay, offer?: TargetedOffer): CustomerFareDisplay {
@@ -1049,9 +1054,12 @@ function PinDropPicker({ target, initialCoordinate, initialAddress, requiresManu
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const coordinate = initialCoordinate ?? { latitude: NANDYAL.latitude, longitude: NANDYAL.longitude };
   const [selectedCoordinate, setSelectedCoordinate] = useState<Coordinate>(coordinate);
-  const [address, setAddress] = useState(initialAddress ?? t('location.resolvingAddress'));
-  const lastResolvedCoordinate = useRef<Coordinate | null>(null);
-  const skipInitialRegionResolution = useRef(Boolean(initialAddress) || requiresManualPin);
+  const hasInitialAddress = Boolean(initialAddress && initialAddress !== t('location.resolvingAddress'));
+  const [address, setAddress] = useState(hasInitialAddress ? initialAddress! : t('location.resolvingAddress'));
+  const [addressResolving, setAddressResolving] = useState(!hasInitialAddress);
+  const resolvingRef = useRef(!hasInitialAddress);
+  const resolutionSequence = useRef(0);
+  const skipInitialRegionResolution = useRef(hasInitialAddress || requiresManualPin);
   const [hasPlacedPin, setHasPlacedPin] = useState(!requiresManualPin);
   const [userLocation, setUserLocation] = useState<Coordinate | null>(null);
   const [gpsLoading, setGpsLoading] = useState(false);
@@ -1064,20 +1072,23 @@ function PinDropPicker({ target, initialCoordinate, initialAddress, requiresManu
 
   const resolveAddress = (next: Coordinate) => {
     if (timer.current) clearTimeout(timer.current);
-    const previous = lastResolvedCoordinate.current;
-    // A pin can emit many region updates while the user pans. Only resolve
-    // once it has moved roughly 25 m from the last address lookup.
-    if (previous && straightLineDistanceMeters(previous, next) < 25) return;
+    const sequence = ++resolutionSequence.current;
+    resolvingRef.current = true;
+    setAddressResolving(true);
     setAddress(t('location.resolvingAddress'));
     timer.current = setTimeout(() => {
-      lastResolvedCoordinate.current = next;
-      reverseGeocodeAddress(next, t('location.pinAddressFallback')).then(setAddress);
+      void reverseGeocodeAddress(next, t('location.pinAddressFallback')).then((resolved) => {
+        if (sequence !== resolutionSequence.current) return;
+        setAddress(resolved);
+        resolvingRef.current = false;
+        setAddressResolving(false);
+      });
     }, 1200);
   };
 
   useEffect(() => {
-    if (!initialAddress && !requiresManualPin) resolveAddress(coordinate);
-    return () => { if (timer.current) clearTimeout(timer.current); };
+    if (!hasInitialAddress && !requiresManualPin) resolveAddress(coordinate);
+    return () => { resolutionSequence.current += 1; if (timer.current) clearTimeout(timer.current); };
   }, []);
 
   const centerOnCurrentLocation = async () => {
@@ -1103,6 +1114,14 @@ function PinDropPicker({ target, initialCoordinate, initialAddress, requiresManu
       provider={mapProvider}
       onMapLoaded={onMapVisible}
       initialRegion={{ ...coordinate, latitudeDelta: 0.012, longitudeDelta: 0.012 }}
+      onPanDrag={() => {
+        skipInitialRegionResolution.current = false;
+        if (timer.current) clearTimeout(timer.current);
+        resolutionSequence.current += 1;
+        resolvingRef.current = true;
+        setAddressResolving(true);
+        setAddress(t('location.resolvingAddress'));
+      }}
       onRegionChangeComplete={(region) => {
         const next = { latitude: region.latitude, longitude: region.longitude };
         setSelectedCoordinate(next);
@@ -1125,7 +1144,7 @@ function PinDropPicker({ target, initialCoordinate, initialAddress, requiresManu
       <Text style={styles.pinPickerTitle}>{t(target === 'pickup' ? 'location.selectPickup' : 'location.selectDrop')}</Text>
       <View style={styles.pinAddressCard}><Text style={styles.pinAddressIcon}>●</Text><Text style={styles.pinAddressText} numberOfLines={3}>{address}</Text></View>
       {requiresManualPin && <Text style={styles.pinPickerHint}>Move the map to place the exact pin for this location.</Text>}
-      <PrimaryButton label={t(target === 'pickup' ? 'location.confirmPickup' : 'location.confirmDrop')} onPress={() => onConfirm(address, selectedCoordinate)} disabled={!hasPlacedPin} />
+      <PrimaryButton label={t(target === 'pickup' ? 'location.confirmPickup' : 'location.confirmDrop')} onPress={() => { if (!resolvingRef.current && hasPlacedPin) onConfirm(address, selectedCoordinate); }} disabled={!hasPlacedPin || addressResolving} />
     </View>
   </SafeAreaView>;
 }
@@ -1183,18 +1202,12 @@ export function RideTypeScreen({
   useFareTimeRefresh();
   const { bottomInset } = useBottomTabBarMetrics();
   const { height: windowHeight } = useWindowDimensions();
-  // Keep both vehicle choices readable before asking the customer to drag the
-  // sheet. The old fixed 27% peek hid part of the second card on compact
-  // Android displays (and when Display size was enlarged).
-  const fixedActionsHeight = 132;
-  const rideSheetHeight = Math.min(500, Math.max(300, windowHeight - bottomInset - fixedActionsHeight - 64));
-  const collapsedVisibleHeight = Math.min(rideSheetHeight, Math.max(244, Math.min(292, Math.round(windowHeight * 0.38))));
-  const rideSheetCollapsedOffset = Math.max(0, rideSheetHeight - collapsedVisibleHeight);
-  const rideSheetOffset = useSharedValue(rideSheetCollapsedOffset);
-  const rideSheetDragStart = useSharedValue(rideSheetCollapsedOffset);
-  const rideSheetScrollOffset = useSharedValue(0);
-  const rideSheetCanDrag = useSharedValue(true);
-  const [rideSheetExpanded, setRideSheetExpanded] = useState(false);
+  const [fixedActionsHeight, setFixedActionsHeight] = useState(132 + bottomInset);
+  const [rideContentHeight, setRideContentHeight] = useState(300);
+  // Measure the actual choices, including translated text and offer details,
+  // so the sheet occupies only the space it needs. Scroll only if the screen
+  // is too short to fit the content at the user's display size.
+  const rideSheetHeight = Math.min(rideContentHeight, Math.max(160, windowHeight - fixedActionsHeight - 100));
   const [paymentPickerOpen, setPaymentPickerOpen] = useState(false);
   const [offersOpen, setOffersOpen] = useState(false);
   const [offers, setOffers] = useState<TargetedOffer[]>([]);
@@ -1207,6 +1220,9 @@ export function RideTypeScreen({
   const [nearbyPickup, setNearbyPickup] = useState<{ key: string; places: NearbyPlace[] } | null>(null);
   const [nearbyDrop, setNearbyDrop] = useState<{ key: string; places: NearbyPlace[] } | null>(null);
   const mapRef = useRef<MapView>(null);
+  const [mapReady, setMapReady] = useState(false);
+  const [routeMapHeight, setRouteMapHeight] = useState(0);
+  const [routeHeaderHeight, setRouteHeaderHeight] = useState(120);
   const pickupCoordinate = ride.pickupCoordinate ?? locationCoordinate(ride.pickup, 0);
   const dropCoordinate = ride.dropCoordinate ?? locationCoordinate(ride.drop, 1);
   const [routeQuote, setRouteQuote] = useState<RouteQuote | undefined>(ride.routeQuote);
@@ -1276,10 +1292,13 @@ export function RideTypeScreen({
   }, [ride.routeQuote, pickupCoordinate.latitude, pickupCoordinate.longitude, dropCoordinate.latitude, dropCoordinate.longitude, onRouteQuote, validArea]);
 
   useEffect(() => {
-    if (routeCoordinates.length < 2) return;
-    const timer = setTimeout(() => fitRouteInVisibleViewport(mapRef.current, routeCoordinates, getVisibleMapPadding({ top: 64, bottomSheetHeight: rideSheetExpanded ? rideSheetHeight : rideSheetHeight - rideSheetCollapsedOffset, bottomInset })), 100);
+    if (!mapReady || routeMapHeight < 80 || routeCoordinates.length < 2) return;
+    // The map ends above the ride panel, so its camera fits the unobscured
+    // viewport instead of applying a screen-sized bottom padding on Android.
+    const top = Math.min(routeHeaderHeight, Math.max(4, routeMapHeight - 100));
+    const timer = setTimeout(() => fitRouteInVisibleViewport(mapRef.current, routeCoordinates, getVisibleMapPadding({ top }), false), 150);
     return () => clearTimeout(timer);
-  }, [bottomInset, rideSheetCollapsedOffset, rideSheetExpanded, rideSheetHeight, routeQuote?.id]);
+  }, [mapReady, routeMapHeight, routeHeaderHeight, routeQuote?.id]);
   useEffect(() => {
     if (!unavailableMessage) return;
     const timer = setTimeout(onUnavailableMessageHidden, 5_000);
@@ -1291,44 +1310,17 @@ export function RideTypeScreen({
   ];
   const selectedFare = options.find((option) => option.kind === selected)?.fareDisplay;
   const offerValid = !selectedOffer || Boolean(selectedFare?.promotionAvailable);
-  const setRideSheet = (expanded: boolean) => {
-    setRideSheetExpanded(expanded);
-    rideSheetOffset.value = withSpring(expanded ? 0 : rideSheetCollapsedOffset, { damping: 24, stiffness: 260, mass: 0.7 });
-  };
-  const rideSheetAnimatedStyle = useAnimatedStyle(() => ({ transform: [{ translateY: rideSheetOffset.value }] }));
-  const rideSheetScrollHandler = useAnimatedScrollHandler({
-    onScroll: (event) => { rideSheetScrollOffset.value = Math.max(0, event.contentOffset.y); },
-  });
-  const rideSheetScrollGesture = useMemo(() => Gesture.Native(), []);
-  const rideSheetPanGesture = useMemo(() => Gesture.Pan()
-    .activeOffsetY([-8, 8])
-    .failOffsetX([-24, 24])
-    .onBegin(() => {
-      rideSheetCanDrag.value = rideSheetScrollOffset.value <= 1;
-      rideSheetDragStart.value = rideSheetOffset.value;
-    })
-    .onUpdate((event) => {
-      if (!rideSheetCanDrag.value) return;
-      rideSheetOffset.value = clamp(rideSheetDragStart.value + event.translationY, 0, rideSheetCollapsedOffset);
-    })
-    .onEnd((event) => {
-      if (!rideSheetCanDrag.value) return;
-      const expand = event.velocityY < -350 || (event.velocityY <= 350 && rideSheetOffset.value < rideSheetCollapsedOffset / 2);
-      rideSheetOffset.value = withSpring(expand ? 0 : rideSheetCollapsedOffset, { damping: 24, stiffness: 260, mass: 0.7 });
-      runOnJS(setRideSheetExpanded)(expand);
-    }), [rideSheetCanDrag, rideSheetCollapsedOffset, rideSheetDragStart, rideSheetOffset, rideSheetScrollOffset]);
-
   if (missingLocation) return <View style={styles.bookingRouteRecovery}><ActivityIndicator /></View>;
 
   return <SafeAreaView style={styles.rideOptionsSafe} edges={['top', 'left', 'right']}>
-    <ScheduledMap ref={mapRef} provider={mapProvider} initialRegion={NANDYAL} style={StyleSheet.absoluteFill}>
+    <ScheduledMap ref={mapRef} provider={mapProvider} initialRegion={NANDYAL} onMapReady={() => setMapReady(true)} onLayout={(event) => setRouteMapHeight(Math.ceil(event.nativeEvent.layout.height))} style={[StyleSheet.absoluteFill, { bottom: rideSheetHeight + fixedActionsHeight }]}>
       <Marker coordinate={pickupCoordinate} pinColor={colors.success} title={t('rides.pickup')} />
       <Marker coordinate={dropCoordinate} pinColor={colors.accent} title={t('rides.drop')} />
       {pickupPoints.map((place, index) => <Marker key={`pickup-${place.id}`} coordinate={place.coordinate} title={place.name} onPress={() => chooseNearbyPoint('pickup', place)}><View style={[styles.nearbyMarker, styles.nearbyPickupMarker]}><Text style={styles.nearbyMarkerText}>{index + 1}</Text></View></Marker>)}
       {dropPoints.map((place, index) => <Marker key={`drop-${place.id}`} coordinate={place.coordinate} title={place.name} onPress={() => chooseNearbyPoint('drop', place)}><View style={styles.nearbyMarker}><Text style={styles.nearbyMarkerText}>{index + 1}</Text></View></Marker>)}
       {routeCoordinates.length > 1 && <Polyline coordinates={routeCoordinates} strokeColor={colors.primaryDark} strokeWidth={5} />}
     </ScheduledMap>
-    <View style={styles.rideOptionsTop}>
+    <View style={styles.rideOptionsTop} onLayout={(event) => setRouteHeaderHeight(Math.ceil(event.nativeEvent.layout.height))}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}><Pressable onPress={onBack} accessibilityRole="button" style={[styles.rideOptionsBack, shadows.soft]}><Text style={styles.rideOptionsBackText}>‹</Text></Pressable>
       <View style={[styles.routeSummary, shadows.soft]}><Pressable onPress={() => onEditLocation('pickup')} accessibilityRole="button" style={styles.routeSummaryPlace}><Text style={styles.routeSummaryDot}>●</Text><Text style={styles.routeSummaryText} numberOfLines={1}>{ride.pickup}</Text></Pressable><Text style={styles.routeSummaryArrow}>→</Text><Pressable onPress={() => onEditLocation('drop')} accessibilityRole="button" style={styles.routeSummaryPlace}><Text style={[styles.routeSummaryDot, styles.routeSummaryDropDot]}>●</Text><Text style={styles.routeSummaryText} numberOfLines={1}>{ride.drop}</Text></Pressable></View></View>
     {(pickupPoints.length > 0 || dropPoints.length > 0) && <View style={styles.nearbyInline}>
@@ -1341,13 +1333,11 @@ export function RideTypeScreen({
     <View style={styles.rideOptionsBottom}>
       {areaMessage && <View style={[styles.searchUnavailableBanner, shadows.soft]} accessibilityRole="alert"><Text style={styles.searchUnavailableBannerText}>{areaMessage}</Text></View>}
       {unavailableMessage && <View style={[styles.searchUnavailableBanner, shadows.soft]}><Text style={styles.searchUnavailableBannerText}>{unavailableMessage}</Text></View>}
-      <Reanimated.View style={[styles.rideOptionsSheet, { bottom: bottomInset + fixedActionsHeight, height: rideSheetHeight }, rideSheetAnimatedStyle, shadows.card]}>
-        <GestureDetector gesture={Gesture.Simultaneous(rideSheetPanGesture, rideSheetScrollGesture)}>
-          <View collapsable={false} style={styles.rideOptionsSheetGestureArea}>
-            <Pressable onPress={() => { setRideSheet(!rideSheetExpanded); }} style={styles.sheetHandleArea} accessibilityRole="button" accessibilityLabel={t('home.toggleSheet')}>
-              <View style={styles.sheetHandle} />
-            </Pressable>
-            <Reanimated.ScrollView style={styles.rideOptionsSheetScroll} contentContainerStyle={styles.rideOptionsSheetContent} onScroll={rideSheetScrollHandler} scrollEventThrottle={16} showsVerticalScrollIndicator={false}>
+      <View style={[styles.rideOptionsPanel, shadows.card]}>
+      <View style={[styles.rideOptionsSheet, { height: rideSheetHeight }]}>
+        <ScrollView style={styles.rideOptionsSheetScroll} showsVerticalScrollIndicator={false}>
+          <View style={styles.rideOptionsSheetContent} onLayout={(event) => { const height = Math.ceil(event.nativeEvent.layout.height); setRideContentHeight((previous) => Math.abs(previous - height) < 2 ? previous : height); }}>
+        <View style={styles.rideOptionsHandle} />
         <View style={styles.rideOptionsHeader}><Text style={styles.rideOptionsHeading}>{t('rides.selectRide')}</Text><Text style={[styles.rideFareHeading, routeError && styles.rideFareHeadingError]}>{routeLoading ? 'Finding road route…' : routeError ? t('rides.routeUnavailable') : t('rides.estimate')}</Text></View>
       <View style={styles.rideOptionList}>{options.map((option) => (
         <RideCard
@@ -1355,21 +1345,23 @@ export function RideTypeScreen({
           option={option}
           selected={selected === option.kind}
           onSelect={() => onSelect(option.kind)}
+          passengerCount={ride.passengerCount}
+          onPassengerCountChange={onPassengerCountChange}
           t={t}
         />
       ))}</View>
-      {selected === 'auto' && <View style={styles.passengerPicker}><Text style={styles.passengerPickerLabel}>{t('rides.autoPassengers')}</Text><View style={styles.passengerChoices}>{[1, 2, 3].map((count) => <Pressable key={count} onPress={() => onPassengerCountChange(count)} accessibilityRole="button" accessibilityState={{ selected: ride.passengerCount === count }} style={[styles.passengerChoice, ride.passengerCount === count && styles.passengerChoiceSelected]}><Text style={[styles.passengerChoiceText, ride.passengerCount === count && styles.passengerChoiceTextSelected]}>{formatNumber(count)}</Text></Pressable>)}</View></View>}
-            </Reanimated.ScrollView>
           </View>
-        </GestureDetector>
-      </Reanimated.View>
-      <View style={[styles.rideOptionsFixedActions, { paddingBottom: bottomInset + 12 }, shadows.card]}>
+        </ScrollView>
+      </View>
+      <View onLayout={(event) => { const height = Math.ceil(event.nativeEvent.layout.height); setFixedActionsHeight((previous) => Math.abs(previous - height) < 2 ? previous : height); }} style={[styles.rideOptionsFixedActions, { paddingBottom: bottomInset + 12 }]}>
+        <View style={styles.rideOptionsActionDivider} />
         <View style={styles.bookingActionRow}><Pressable accessibilityRole="button" accessibilityState={{ expanded: paymentPickerOpen }} onPress={() => { setPaymentPickerOpen(true); }} style={styles.paymentPreferenceToggle}>
           <Wallet size={22} color={colors.primaryDark} /><Text numberOfLines={1} style={styles.rideOptionsExtra}>{t('rides.cash')}</Text>
           <ChevronRight size={20} color={colors.textMuted} />
         </Pressable><View style={styles.bookingActionDivider} /><Pressable accessibilityRole="button" onPress={() => setOffersOpen(true)} style={styles.offersToggle}><Tag size={22} color={colors.primaryDark} /><Text numberOfLines={1} style={[styles.rideOptionsExtra, selectedOffer && styles.bookingActionSelected]}>{selectedOffer ? selectedOffer.name : t('rides.offers')}</Text><ChevronRight size={20} color={colors.textMuted} /></Pressable></View>
         {!offerValid && <Text style={styles.promotionUnavailable}>{i18n.language?.startsWith('te') ? 'ఈ ప్రయాణానికి ఆఫర్ వర్తించదు. మరో ఆఫర్ ఎంచుకోండి లేదా తీసివేయండి.' : 'This offer does not apply to this ride. Choose another offer or remove it.'}</Text>}
         <PrimaryButton label={t('rides.bookSelected', { ride: t(`rides.${selected}`) })} onPress={() => onNext(toCustomerBookingConfirmationSnapshot({ ...ride, kind: selected, selectedOffer }, routeQuote))} disabled={!validArea || !hasValidRouteQuote || routeLoading || !offerValid} />
+      </View>
       </View>
     </View>
     {paymentPickerOpen && <PaymentSheet selected={'cash'} onClose={() => setPaymentPickerOpen(false)} onSelect={(preference) => { onPaymentPreferenceChange(preference); setPaymentPickerOpen(false); }} />}
@@ -1411,11 +1403,15 @@ function RideCard({
   option,
   selected,
   onSelect,
+  passengerCount,
+  onPassengerCountChange,
   t,
 }: {
   option: { kind: RideKind; fareDisplay: CustomerFareDisplay; eta: number };
   selected: boolean;
   onSelect: () => void;
+  passengerCount: number;
+  onPassengerCountChange: (count: number) => void;
   t: (k: string) => string;
 }) {
   const scale = useRef(new Animated.Value(1)).current;
@@ -1446,11 +1442,18 @@ function RideCard({
           <VehicleIcon kind={option.kind} size={36} />
         </View>
         <View style={styles.rideTextWrap}>
-          <Text style={styles.rideName}>{t(`rides.${option.kind}`)}</Text>
-          <Text style={styles.rideDetail}>{t(`rides.${option.kind}Detail`)} · {(t as any)('rides.eta', { minutes: formatNumber(option.eta) })}</Text>
+          <Text style={styles.rideName}>{t(`rides.${option.kind}`)} <Text style={styles.rideDetail}>· {(t as any)('rides.eta', { minutes: formatNumber(option.eta) })}</Text></Text>
+          <Text style={styles.rideDetail}>{t(`rides.${option.kind}Detail`)}</Text>
         </View>
-        <CustomerFareValue display={option.fareDisplay} t={t} />
-        {selected && (
+        <View style={styles.rideCardRight}>
+          <CustomerFareValue display={option.fareDisplay} t={t} />
+          {selected && option.kind === 'auto' && <View style={styles.autoStepper}>
+            <Pressable onPress={(event) => { event.stopPropagation(); onPassengerCountChange(2); }} disabled={passengerCount <= 2} accessibilityRole="button" accessibilityLabel={t('rides.removePassenger')} accessibilityState={{ disabled: passengerCount <= 2 }} style={[styles.autoStepperButton, passengerCount <= 2 && styles.autoStepperButtonDisabled]}><Text style={[styles.autoStepperButtonText, passengerCount <= 2 && styles.autoStepperButtonTextDisabled]}>−</Text></Pressable>
+            <View style={styles.autoStepperCount} accessible accessibilityLabel={`${formatNumber(passengerCount)} ${t('rides.passengers')}`}><UserRound size={16} color={colors.primaryDark} /><Text style={styles.autoStepperCountText}>{formatNumber(passengerCount)}</Text></View>
+            <Pressable onPress={(event) => { event.stopPropagation(); onPassengerCountChange(3); }} disabled={passengerCount >= 3} accessibilityRole="button" accessibilityLabel={t('rides.addPassenger')} accessibilityState={{ disabled: passengerCount >= 3 }} style={[styles.autoStepperButton, passengerCount >= 3 && styles.autoStepperButtonDisabled]}><Text style={[styles.autoStepperButtonText, passengerCount >= 3 && styles.autoStepperButtonTextDisabled]}>+</Text></Pressable>
+          </View>}
+        </View>
+        {selected && option.kind !== 'auto' && (
           <View style={styles.rideCheck}>
             <Text style={styles.rideCheckText}>✓</Text>
           </View>
@@ -1926,6 +1929,7 @@ export function RideConfirmedScreen({ ride, openCancellation, onCancellationOpen
     <DraggableMapSheet bottom={tabBarHeight} collapsedHeight={280} maxHeight={windowHeight} style={[styles.assignedSheet, shadows.card]} contentContainerStyle={[styles.assignedSheetContent, { paddingBottom: 24 + bottomInset }]}>
       {!inProgress && <View style={styles.rideStatusHeader}><View style={styles.rideStatusIcon}>{arrived ? <MapPin size={21} color={colors.primaryDark} /> : <Check size={21} color={colors.primaryDark} />}</View><View style={styles.rideStatusText}><Text style={styles.bookingStatus}>{arrived ? t('rides.hereTitle') : liveStatus === 'accepted' ? t('rides.bookedMessage') : t('rides.searchingSubtitle')}</Text><Text style={styles.assignedSubtitle}>{t(arrived ? 'rides.hereSubtitle' : 'rides.confirmedTitle')}</Text></View></View>}
       {captainFinishingNearbyRide && <View style={styles.nearbyRideNotice}><Text style={styles.nearbyRideNoticeTitle}>Your Captain is completing a nearby ride</Text><Text style={styles.nearbyRideNoticeText}>They will head to your pickup as soon as that ride is complete.</Text></View>}
+      {(liveStatus === 'accepted' || liveStatus === 'arrived') && Number(liveRide?.pickup_surcharge ?? 0) > 0 && !liveFareDisplay.isFree && liveFareDisplay.customerCharge != null && <View style={styles.tripStatRow}><Text style={styles.tripStatLabel}>{t('rides.updatedFare')}</Text><Text style={styles.tripStatValue}>{formatFare(liveFareDisplay.customerCharge)}</Text></View>}
       {inProgress && <View style={styles.assignedHeading}><View><Text style={styles.assignedTitle}>{t('rides.startedTitle')}</Text><Text style={styles.assignedSubtitle}>{t('rides.startedSubtitle')}</Text></View></View>}
       {hasCurrentRide && <>
         <View style={styles.assignedCaptainRow}>
@@ -2014,7 +2018,7 @@ function BookingDetailsSheet({ ride, captain, onClose, onOpenSupport, onOpenIssu
         <View style={styles.bookingDetailsSection}>
           <Text style={styles.bookingDetailsSectionTitle}>{t('rides.fareDetails')}</Text>
           <View style={styles.bookingFareGrid}>
-            <View style={styles.bookingFareTile}><Text style={styles.bookingDetailLabel}>{t('rides.estimatedFare')}</Text><Text style={styles.bookingDetailAmountValue}>{ride.estimated_fare == null ? '—' : formatFare(Number(ride.estimated_fare))}</Text></View>
+            <View style={styles.bookingFareTile}><Text style={styles.bookingDetailLabel}>{t('rides.estimatedFare')}</Text><Text style={styles.bookingDetailAmountValue}>{fareDisplay.originalEstimatedFare == null ? '—' : formatFare(fareDisplay.originalEstimatedFare)}</Text></View>
             {fareDisplay.finalFare != null && <View style={styles.bookingFareTile}><Text style={styles.bookingDetailLabel}>{t('rides.finalFare')}</Text><Text style={styles.bookingDetailAmountValue}>{formatFare(fareDisplay.finalFare)}</Text>{ride.status === 'completed' && includedSurcharge > 0 && <Text style={styles.bookingDetailLabel}>{t('rides.nightSurcharge')} {formatFare(includedSurcharge)}</Text>}</View>}
           </View>
           {showCustomerCharge && <View style={styles.bookingDetailAmount}><Text style={styles.bookingDetailLabel}>{t('rides.customerCharge')}</Text><Text style={styles.bookingDetailAmountValue}>{fareDisplay.isFree ? t('rides.freeRideAmount') : formatFare(fareDisplay.customerCharge!)}</Text></View>}
@@ -2346,18 +2350,28 @@ const styles = StyleSheet.create({
   rideOptionsBottom: { bottom: 0, left: 0, position: 'absolute', right: 0 },
   searchUnavailableBanner: { alignSelf: 'center', backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, marginBottom: 8, maxWidth: '90%', paddingHorizontal: 14, paddingVertical: 9 },
   searchUnavailableBannerText: { color: colors.textPrimary, fontFamily, fontSize: fontSize.sm, fontWeight: '700', textAlign: 'center' },
-  rideOptionsSheet: { backgroundColor: colors.bg, borderTopLeftRadius: radii.xl, borderTopRightRadius: radii.xl, left: 0, overflow: 'hidden', position: 'absolute', right: 0, zIndex: 6 },
-  rideOptionsSheetGestureArea: { flex: 1 },
+  rideOptionsPanel: { backgroundColor: colors.bg, borderTopLeftRadius: radii.xl, borderTopRightRadius: radii.xl, overflow: 'hidden' },
+  rideOptionsSheet: { overflow: 'hidden' },
   rideOptionsSheetScroll: { flex: 1 },
-  rideOptionsSheetContent: { flexGrow: 1, gap: 12, padding: 16, paddingBottom: 22 },
+  rideOptionsSheetContent: { gap: 12, padding: 16, paddingBottom: 8 },
+  rideOptionsHandle: { alignSelf: 'center', backgroundColor: colors.border, borderRadius: radii.pill, height: 4, width: 36 },
   rideOptionsHeader: { alignItems: 'flex-end', flexDirection: 'row', justifyContent: 'space-between' },
   rideOptionsHeading: { color: colors.textPrimary, fontFamily: fontFamilyExtraBold, fontSize: fontSize.md },
   rideFareHeading: { color: colors.textMuted, fontFamily: fontFamilySemiBold, fontSize: fontSize.xs, textTransform: 'uppercase' },
   rideOptionList: { gap: 2 },
+  rideCardRight: { alignItems: 'flex-end', gap: 5 },
+  autoStepper: { alignItems: 'center', backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.pill, borderWidth: 1, flexDirection: 'row', gap: 4, padding: 3 },
+  autoStepperButton: { alignItems: 'center', backgroundColor: colors.primaryLight, borderRadius: radii.pill, height: 32, justifyContent: 'center', width: 32 },
+  autoStepperButtonDisabled: { backgroundColor: colors.bgAlt },
+  autoStepperButtonText: { color: colors.primaryDark, fontSize: 21, lineHeight: 24 },
+  autoStepperButtonTextDisabled: { color: colors.textMuted },
+  autoStepperCount: { alignItems: 'center', flexDirection: 'row', gap: 3 },
+  autoStepperCountText: { color: colors.textPrimary, fontFamily: fontFamilyBold, fontSize: fontSize.sm },
   rideOptionsExtras: { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1 },
   rideOptionsExtrasExpanded: { borderColor: colors.primary, gap: 6, paddingBottom: 8 },
   paymentPreferenceToggle: { alignItems: 'center', flex: 1, flexDirection: 'row', gap: 10, minHeight: 54, paddingHorizontal: 14 },
-  rideOptionsFixedActions: { backgroundColor: colors.bg, borderTopLeftRadius: radii.xl, borderTopRightRadius: radii.xl, bottom: 0, gap: 10, left: 0, paddingHorizontal: 16, paddingTop: 12, position: 'absolute', right: 0, zIndex: 8 },
+  rideOptionsFixedActions: { gap: 10, paddingHorizontal: 16, paddingTop: 4 },
+  rideOptionsActionDivider: { backgroundColor: colors.border, height: StyleSheet.hairlineWidth },
   bookingActionRow: { alignItems: 'center', backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, flexDirection: 'row', ...shadows.card },
   bookingActionDivider: { backgroundColor: colors.border, height: 32, width: 1 },
   bookingActionSelected: { color: colors.primaryDark },

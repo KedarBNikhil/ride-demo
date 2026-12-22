@@ -584,9 +584,17 @@ export const rideDispatchService = {
     return () => { if (retryTimer) clearInterval(retryTimer); if (channel) void client.removeChannel(channel); };
   },
 
-  async respondToOffer(offerId: string, accept: boolean) {
+  async previewCaptainPickup(offerId: string): Promise<{ quoteId: string; pickupCharge: number; tripFare: number; total: number; distanceMeters: number }> {
+    const { data, error } = await requireClient().functions.invoke('ride-maps', { body: { action: 'preview_captain_pickup', offerId } });
+    if (error) throw await edgeFunctionError(error);
+    const quote = (data as { data?: { quoteId: string; pickupCharge: number; tripFare: number; total: number; distanceMeters: number } } | null)?.data;
+    if (!quote?.quoteId) throw new Error('Pickup quote could not be loaded');
+    return quote;
+  },
+
+  async respondToOffer(offerId: string, accept: boolean, pickupQuoteId?: string) {
     if (accept) {
-      const { data, error } = await requireClient().functions.invoke('ride-maps', { body: { action: 'accept_offer', offerId } });
+      const { data, error } = await requireClient().functions.invoke('ride-maps', { body: { action: 'accept_offer', offerId, pickupQuoteId } });
       const ride = (data as { data?: { ride?: DispatchRide }; error?: string } | null)?.data?.ride;
       if (error) throw await edgeFunctionError(error);
       if (!ride) throw new Error((data as { error?: string } | null)?.error ?? 'Ride offer could not be updated');

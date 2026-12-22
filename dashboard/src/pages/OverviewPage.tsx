@@ -35,7 +35,7 @@ export function OverviewPage() {
   const cancellations = useQuery({ queryKey: ['cancellation-breakdown'], queryFn: fetchCancellationBreakdown });
   const counts = useQuery({ queryKey: ['overview-counts'], queryFn: fetchOverviewCounts });
   const live = useQuery({ queryKey: ['live-rides'], queryFn: fetchLiveRides, refetchInterval: 30_000 });
-  const online = useQuery({ queryKey: ['online-captains'], queryFn: fetchOnlineCaptains, refetchInterval: 60_000 });
+  const online = useQuery({ queryKey: ['online-captains'], queryFn: fetchOnlineCaptains, refetchInterval: 15_000 });
 
   const windowed = useMemo(() => (stats.data ?? []).filter((s) => withinWindow(s.day)), [stats.data]);
   const totals = useMemo(

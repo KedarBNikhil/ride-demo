@@ -5,16 +5,18 @@ import { DataTable } from '@/components/DataTable';
 import { fetchCaptainDetail, fetchPayoutQueue } from '@/lib/api';
 import type { EarningsLedgerEntry, OnlineSession, Ride } from '@/lib/types';
 import { formatAccountId, formatDateTime, formatDuration, formatFare, titleize } from '@/lib/format';
+import { captainPresence } from '@/lib/captainPresence';
 
 export function CaptainDetailPage() {
   const { captainId = '' } = useParams();
-  const detail = useQuery({ queryKey: ['captain-detail', captainId], queryFn: () => fetchCaptainDetail(captainId) });
+  const detail = useQuery({ queryKey: ['captain-detail', captainId], queryFn: () => fetchCaptainDetail(captainId), refetchInterval: 15_000 });
   const payouts = useQuery({ queryKey: ['payout-queue'], queryFn: () => fetchPayoutQueue() });
 
   if (detail.isLoading) return <LoadingBlock label="Loading captain…" />;
   if (detail.error) return <ErrorBlock error={detail.error} />;
 
   const { rollup, rides, ledger, sessions, offers } = detail.data!;
+  const presence = captainPresence(rollup.is_online, rollup.presence_updated_at);
   const captainPayouts = (payouts.data ?? []).filter((p) => p.captain_id === captainId);
   const acceptRate = offers.length ? Math.round((offers.filter((o) => o.status === 'accepted').length / offers.length) * 100) : null;
   const avgRating = (() => {
@@ -44,7 +46,7 @@ export function CaptainDetailPage() {
           tone={acceptRate !== null && acceptRate < 40 ? 'warn' : 'default'}
         />
         <StatCard label="Lifetime earnings" value={formatFare(Number(rollup.lifetime_earnings ?? 0))} />
-        <StatCard label="Online time" value={formatDuration(Number(rollup.online_minutes ?? 0))} hint={rollup.is_online ? 'currently online' : undefined} tone={rollup.is_online ? 'good' : 'default'} />
+        <StatCard label="Online time" value={formatDuration(Number(rollup.online_minutes ?? 0))} hint={presence === 'online' ? 'currently online' : presence === 'stale' ? 'location stale; unavailable for dispatch' : undefined} tone={presence === 'online' ? 'good' : presence === 'stale' ? 'warn' : 'default'} />
         <StatCard label="Avg rating received" value={avgRating} />
       </div>
 

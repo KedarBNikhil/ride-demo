@@ -35,10 +35,10 @@ export function getVisibleMapPadding({ top = 0, bottomSheetHeight = 0, bottomIns
   };
 }
 
-export function fitRouteInVisibleViewport(map: MapView | null, coordinates: readonly (MapCoordinate | null | undefined)[], padding: ReturnType<typeof getVisibleMapPadding>) {
+export function fitRouteInVisibleViewport(map: MapView | null, coordinates: readonly (MapCoordinate | null | undefined)[], padding: ReturnType<typeof getVisibleMapPadding>, animated = true) {
   const valid = validMapCoordinates(coordinates);
   if (!map || valid.length < 2) return false;
-  map.fitToCoordinates(valid, { animated: true, edgePadding: padding });
+  map.fitToCoordinates(valid, { animated, edgePadding: padding });
   return true;
 }
 

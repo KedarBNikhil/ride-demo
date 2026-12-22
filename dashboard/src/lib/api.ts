@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { PRESENCE_FRESHNESS_MS } from './captainPresence';
 import type {
   CancellationBreakdown,
   CaptainPaymentIssue,
@@ -140,7 +141,7 @@ export async function fetchOverviewCounts(): Promise<OverviewCounts> {
 
 export async function fetchOnlineCaptains(): Promise<CaptainRollup[]> {
   const rows = await unwrap(() =>
-    supabase!.from('dashboard_captain_rollups').select('*').eq('is_online', true).limit(100),
+    supabase!.from('dashboard_captain_rollups').select('*').eq('is_online', true).gt('presence_updated_at', new Date(Date.now() - PRESENCE_FRESHNESS_MS).toISOString()).limit(100),
   );
   return (rows ?? []) as CaptainRollup[];
 }

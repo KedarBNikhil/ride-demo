@@ -1,3 +1,4 @@
+import { pickupChargeForQuote } from './pickupCharge.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { finishGoogleRoutesCall, GoogleRoutesDailyCapError, reserveGoogleRoutesCall } from '../_shared/googleRoutesDailyCap.ts';
 import { currentPhoneSession } from '../_shared/currentPhoneSession.ts';
@@ -165,7 +166,7 @@ Deno.serve(async (request) => {
   if (typeof action !== 'string') return fail('Action is required');
 
   try {
-    await requirePilotIdentity(userData.user.id, ['accept_offer', 'check_near_completion'].includes(action) ? 'captain' : 'customer');
+    await requirePilotIdentity(userData.user.id, ['accept_offer', 'preview_captain_pickup', 'check_near_completion'].includes(action) ? 'captain' : 'customer');
     if (action === 'autocomplete') {
       const input = String(body?.input ?? '').trim();
       if (input.length < 3 || input.length > 160) return response([]);
@@ -313,12 +314,12 @@ Deno.serve(async (request) => {
       return response({ offerId: offerId ?? null, remainingDistanceMeters: route.distanceMeters });
     }
 
-    if (action === 'accept_offer') {
+    if (action === 'accept_offer' || action === 'preview_captain_pickup') {
       const offerId = String(body?.offerId ?? '');
       if (!/^[0-9a-f-]{36}$/i.test(offerId)) return fail('Invalid offer');
       const { data: offer, error: offerError } = await admin
         .from('ride_offers')
-        .select('ride_id, status, expires_at, rides!inner(pickup_latitude, pickup_longitude, status, captain_id)')
+        .select('ride_id, status, expires_at, rides!inner(pickup_latitude, pickup_longitude, status, captain_id, ride_type, pricing_rule_version, estimated_fare)')
         .eq('id', offerId)
         .eq('captain_id', userData.user.id)
         .maybeSingle();
@@ -347,20 +348,42 @@ Deno.serve(async (request) => {
       // Route computation is deliberately before the atomic claim. A Maps
       // failure therefore leaves the ride searching rather than accepted with
       // an unverified pickup surcharge.
-      const { route, callId } = await computeRoute(captain, pickup, 'captain_to_pickup');
-      const { data: ride, error: acceptanceError } = await admin.rpc('accept_ride_offer_with_pickup_route', {
-        p_offer_id: offerId,
-        p_captain_id: userData.user.id,
-        p_pickup_distance_meters: route.distanceMeters,
-        p_duration_seconds: route.durationSeconds,
-        p_encoded_polyline: route.encodedPolyline,
-      });
+      let route: Route;
+      let callId = '';
+      if (action === 'preview_captain_pickup') {
+        ({ route, callId } = await computeRoute(captain, pickup, 'captain_to_pickup'));
+        const ride = offer.rides as unknown as { ride_type: string; pricing_rule_version: string; estimated_fare: number };
+        const pickupCharge = pickupChargeForQuote(ride.ride_type, ride.pricing_rule_version, route.distanceMeters, new URL(url).hostname === 'wgvzmgyyoboyxdusoent.supabase.co');
+        const { data: quote, error: quoteError } = await admin.from('captain_offer_pickup_quotes').insert({
+          offer_id: offerId, captain_id: userData.user.id, distance_meters: route.distanceMeters,
+          duration_seconds: route.durationSeconds, encoded_polyline: route.encodedPolyline,
+          trip_fare: ride.estimated_fare, pickup_charge: pickupCharge,
+        }).select('id').single();
+        if (quoteError || !quote) throw quoteError ?? new Error('Pickup quote could not be saved');
+        if (callId) await admin.from('google_routes_call_log').update({ ride_id: offer.ride_id }).eq('id', callId);
+        return response({ quoteId: quote.id, pickupCharge, tripFare: Number(ride.estimated_fare), total: Number(ride.estimated_fare) + pickupCharge, distanceMeters: route.distanceMeters });
+      }
+      const quoteId = typeof body?.pickupQuoteId === 'string' ? body.pickupQuoteId : null;
+      let ride: unknown;
+      let acceptanceError: { message: string } | null;
+      if (quoteId) {
+        ({ data: ride, error: acceptanceError } = await admin.rpc('accept_ride_offer_with_saved_pickup_quote', {
+          p_offer_id: offerId, p_captain_id: userData.user.id, p_quote_id: quoteId,
+        }));
+      } else {
+        ({ route, callId } = await computeRoute(captain, pickup, 'captain_to_pickup'));
+        ({ data: ride, error: acceptanceError } = await admin.rpc('accept_ride_offer_with_pickup_route', {
+          p_offer_id: offerId, p_captain_id: userData.user.id,
+          p_pickup_distance_meters: route.distanceMeters, p_duration_seconds: route.durationSeconds,
+          p_encoded_polyline: route.encodedPolyline,
+        }));
+      }
       if (acceptanceError && /Offer is no longer available|Ride was already accepted or cancelled/i.test(acceptanceError.message)) {
         return fail(acceptanceError.message, 409);
       }
       if (acceptanceError || !ride) throw acceptanceError ?? new Error('Ride offer could not be accepted');
       if (callId) await admin.from('google_routes_call_log').update({ ride_id: (ride as Record<string, unknown>).id }).eq('id', callId);
-      return response({ ride, route });
+      return response({ ride });
     }
 
     return fail('Unsupported action');
